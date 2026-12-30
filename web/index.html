@@ -35,8 +35,9 @@
       <section id="loginSection" class="panel login-panel">
         <h2>Ingresar</h2>
         <p class="hint">
-          Cada rol abre su tablero. El cierre de una historia queda bloqueado si falta evidencia
-          en un ítem obligatorio.
+          Prototipo de la segunda entrega (ACA Final): control verificable de la Definition of Done
+          y criterios de aceptación. El cierre queda bloqueado si falta evidencia en un ítem
+          obligatorio (guion CA-01 a CA-12).
         </p>
         <form id="loginForm" class="stack">
           <label>
@@ -163,7 +164,11 @@
                 <button type="submit">Crear sprint</button>
               </form>
               <form id="dodForm" class="stack">
-                <p class="hint">Registra ocho ítems de DoD. Marca cuáles son obligatorios.</p>
+                <p class="hint">
+                  Definition of Done del proyecto (CA-04): ocho ítems alineados a ISO/IEC
+                  25010:2023, seis obligatorios. Solo el Scrum Master puede guardar la DoD
+                  (CA-11).
+                </p>
                 <div id="dodEditor" class="dod-editor"></div>
                 <button type="submit">Guardar DoD del proyecto</button>
               </form>
@@ -180,6 +185,7 @@
       <p>Proyecto académico de Gerencia en Proyectos Informáticos</p>
       <p>Edwin Alonso Trujillo Mesa · María Daniela Morales Gutiérrez</p>
       <p>Estudiantes de 10.º semestre · CUN</p>
+      <p>Docente: María Eugenia Soler Huertas · Gerencia en Proyectos Informáticos</p>
     </footer>
 
     <template id="storyTemplate">
@@ -199,6 +205,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=main-tres-sprints" defer></script>
+    <script src="/assets/js/app.js?v=segunda-entrega" defer></script>
   </body>
 </html>

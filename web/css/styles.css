@@ -374,6 +374,20 @@ button:disabled {
   margin: 0;
 }
 
+.sprint-export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.verify-latency {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+
 .closed-sprints-panel {
   margin-top: 0.5rem;
   padding-top: 1rem;

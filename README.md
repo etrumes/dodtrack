@@ -8,7 +8,9 @@ Aplicación web académica de la **Corporación Unificada Nacional de Educación
 **Programa:** Ingeniería de Sistemas  
 **Curso:** Gerencia en Proyectos Informáticos  
 **Semestre:** 10.º  
-**Integrantes:** Edwin Alonso Trujillo Mesa y María Daniela Morales Gutiérrez
+**Integrantes:** Edwin Alonso Trujillo Mesa y María Daniela Morales Gutiérrez  
+**Docente:** María Eugenia Soler Huertas  
+**Entrega:** segunda entrega ACA Final (diseño y prototipo — ver [docs/SEGUNDA_ENTREGA.md](docs/SEGUNDA_ENTREGA.md))
 
 ## Estructura
 
@@ -26,9 +28,12 @@ dodtrack/
 - Autenticación por rol con token de 8 horas
 - Tablero distinto por rol
 - Gestión de usuarios, proyectos, DoD, sprints e historias
-- Verificación con evidencia y bloqueo de cierre en el servidor
-- Métricas de cumplimiento y retrabajo
-- Exportación del reporte por sprint en **JSON**, **CSV**, **Excel** y **PDF**
+- Verificación con evidencia, latencia registrada (≤ 2.000 ms en pruebas) y bloqueo de cierre en el servidor
+- DoD de ocho ítems (seis obligatorios) mapeados a ISO/IEC 25010:2023
+- Métricas de cumplimiento de la DoD y tasa de retrabajo por sprint (tablero y API)
+- Reapertura de historias con registro de retrabajo (caso CA-08)
+- Exportación del reporte por sprint en **JSON**, **CSV**, **Excel** y **PDF** (caso CA-10)
+- Guion de **12 casos de aceptación** automatizados en `tests/test_acceptance.py`
 - Persistencia en **SQLite** (`data/dodtrack.sqlite3`) o **PostgreSQL** (`DATABASE_URL`, p. ej. Render): historias, verificaciones DoD, métricas y exportación de informes leen la misma base
 - Cuatro sprints demo precargados (cumplimiento DoD ~96 %, 75 %, 50 % y ~48 %); se migran una sola vez al desplegar y luego permanecen en la base
 - **Historial de reportes** en el panel lateral (PO / Scrum Master / admin): copias guardadas al descargar o con **Guardar en historial**; el demo incluye cuatro reportes archivados (uno por sprint)

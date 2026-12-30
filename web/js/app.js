@@ -301,6 +301,7 @@ function renderPriorityStorySection(story, container) {
   const title = document.createElement("h3");
   title.textContent = story.title;
   head.appendChild(title);
+  if (story.sprint_id) appendSprintExportControls(story.sprint_id, head);
   wrap.appendChild(head);
   const list = document.createElement("div");
   list.className = "stories";
@@ -318,6 +319,7 @@ function renderSprintSection(detail, container, options = {}) {
   title.textContent = detail.sprint.name;
   head.appendChild(title);
   head.appendChild(renderMetricsRow(detail.metrics));
+  appendSprintExportControls(detail.sprint.id, head);
   wrap.appendChild(head);
   const list = document.createElement("div");
   list.className = "stories";
@@ -337,11 +339,40 @@ function renderMetricsRow(metrics) {
   const grid = document.createElement("div");
   grid.className = "metrics-grid metrics-grid-compact";
   grid.innerHTML = `
-    <div class="metric-card"><span>DoD</span><strong>${metrics.cumplimientoDoD}%</strong></div>
-    <div class="metric-card"><span>Retrabajo</span><strong>${metrics.tasaRetrabajo}%</strong></div>
-    <div class="metric-card"><span>Cerradas</span><strong>${metrics.historiasCerradas}</strong></div>
+    <div class="metric-card"><span>Cumplimiento DoD</span><strong>${metrics.cumplimientoDoD}%</strong></div>
+    <div class="metric-card"><span>Tasa de retrabajo</span><strong>${metrics.tasaRetrabajo}%</strong></div>
+    <div class="metric-card"><span>Historias cerradas</span><strong>${metrics.historiasCerradas}</strong></div>
   `;
   return grid;
+}
+
+function appendSprintExportControls(sprintId, head) {
+  if (!hasAction("report") || !sprintId) return;
+  const bar = document.createElement("div");
+  bar.className = "sprint-export-bar";
+  const label = document.createElement("span");
+  label.className = "hint";
+  label.textContent = "Exportar reporte del sprint (CA-10):";
+  bar.appendChild(label);
+  ["json", "csv", "xlsx", "pdf"].forEach((format) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ghost";
+    btn.textContent = format.toUpperCase();
+    btn.addEventListener("click", () => exportReport(sprintId, format));
+    bar.appendChild(btn);
+  });
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "ghost";
+  saveBtn.textContent = "Guardar en historial";
+  saveBtn.addEventListener("click", () => archiveReport(sprintId, "pdf"));
+  bar.appendChild(saveBtn);
+  head.appendChild(bar);
+}
+
+function canReopenStory() {
+  return hasAction("rework") || ["developer", "scrum_master", "admin"].includes(state.user?.role);
 }
 
 async function refreshProjectBoard() {
@@ -742,7 +773,7 @@ function appendStoryCard(story, container, options = {}) {
         const send = async (result) => {
           const evidence = input.value.trim();
           if (evidence.length < 3) return;
-          await api(`/api/stories/${story.id}/verify`, {
+          const payload = await api(`/api/stories/${story.id}/verify`, {
             method: "POST",
             body: JSON.stringify({
               target_type: item.target_type,
@@ -751,6 +782,13 @@ function appendStoryCard(story, container, options = {}) {
               evidence,
             }),
           });
+          const latency = payload?.latency_ms;
+          if (typeof latency === "number") {
+            const note = document.createElement("small");
+            note.className = "verify-latency";
+            note.textContent = `Verificado en ${latency} ms (req. ≤ 2.000 ms, CA-12)`;
+            row.appendChild(note);
+          }
           await refreshProjectBoard();
         };
         passBtn.addEventListener("click", () => send(true));
@@ -795,8 +833,27 @@ function appendStoryCard(story, container, options = {}) {
     } else if (story.status === "closed") {
       const note = document.createElement("p");
       note.className = "hint";
-      note.textContent = "Cierre registrado automáticamente en el historial.";
+      note.textContent = "Cierre registrado en el historial del sprint.";
       actions.appendChild(note);
+      if (canReopenStory()) {
+        const reopenBtn = document.createElement("button");
+        reopenBtn.type = "button";
+        reopenBtn.className = "ghost";
+        reopenBtn.textContent = "Reabrir historia (retrabajo, CA-08)";
+        reopenBtn.addEventListener("click", async () => {
+          const reason = window.prompt("Motivo de la reapertura");
+          if (!reason?.trim()) return;
+          const hoursRaw = window.prompt("Horas de retrabajo estimadas", "1");
+          const hours = Number.parseFloat(hoursRaw);
+          if (!Number.isFinite(hours) || hours < 0) return;
+          await api(`/api/stories/${story.id}/reopen`, {
+            method: "POST",
+            body: JSON.stringify({ reason: reason.trim(), hours }),
+          });
+          await refreshProjectBoard();
+        });
+        actions.appendChild(reopenBtn);
+      }
     }
 
     if (hasAction("acceptance") && storyOpen) {
