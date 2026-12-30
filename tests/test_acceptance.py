@@ -365,7 +365,7 @@ def test_developer_cannot_create_sprint(client):
     assert denied.status_code == 403
 
 
-def test_project_board_empty_main_template(client):
+def test_project_board_shows_demo_sprints(client):
     from app.seed import DEMO_PROJECT_NAME
     from app.services import ONBOARDING_STORY_TITLE
 
@@ -375,11 +375,11 @@ def test_project_board_empty_main_template(client):
     resp = client.get(f"/api/projects/{project_id}/board", headers=auth_header(developer))
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["main_empty"] is True
-    assert body["onboarding_title"] == ONBOARDING_STORY_TITLE
-    assert body["onboarding_story"] is None
-    assert body["recent_sprints"] == []
-    assert body["older_meta"]["total"] == 0
+    assert body["onboarding_story"]["title"] == ONBOARDING_STORY_TITLE
+    assert len(body["recent_sprints"]) == 2
+    assert body["older_meta"]["total"] >= 2
+    recent_numbers = [item["sprint"]["sequence_number"] for item in body["recent_sprints"]]
+    assert recent_numbers == sorted(recent_numbers, reverse=True)
 
 
 def test_report_history_filters_by_sprint_status(client):
