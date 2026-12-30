@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: dodtrack
+      POSTGRES_PASSWORD: dodtrack
+      POSTGRES_DB: dodtrack
+    ports:
+      - "5432:5432"
+    volumes:
+      - dodtrack_pg:/var/lib/postgresql/data
+  web:
+    build: .
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://dodtrack:dodtrack@db:5432/dodtrack
+    ports:
+      - "8787:8000"
+
+volumes:
+  dodtrack_pg:

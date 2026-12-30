@@ -1,0 +1,57 @@
+# DoDTrack
+
+Aplicación web académica de la **Corporación Unificada Nacional de Educación Superior (CUN)** para controlar la Definition of Done, los criterios de aceptación y las métricas por sprint.
+
+**Programa:** Ingeniería de Sistemas  
+**Curso:** Gerencia en Proyectos Informáticos  
+**Semestre:** 10.º  
+**Integrantes:** Edwin Alonso Trujillo Mesa y María Daniela Morales Gutiérrez
+
+## Estructura
+
+```
+dodtrack/
+  app/          API FastAPI y reglas de negocio
+  web/          Interfaz HTML, CSS, JavaScript y recursos CUN
+  tests/        Casos de aceptación
+  docs/         Guía de despliegue
+  data/         Base SQLite local
+```
+
+## Qué incluye
+
+- Autenticación por rol con token de 8 horas
+- Tablero distinto por rol
+- Gestión de usuarios, proyectos, DoD, sprints e historias
+- Verificación con evidencia y bloqueo de cierre en el servidor
+- Métricas de cumplimiento y retrabajo
+- Persistencia SQLite en local y PostgreSQL cuando existe `DATABASE_URL`
+
+## Ejecutar en local
+
+```powershell
+cd "C:\Users\Edwin Trujillo\aula-datos\dodtrack"
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8787
+```
+
+Abre [http://127.0.0.1:8787](http://127.0.0.1:8787).
+
+## Cuentas demo
+
+| Rol | Correo | Contraseña |
+|---|---|---|
+| Scrum Master | `scrum@dodtrack.local` | `scrum123` |
+| Desarrollador | `dev@dodtrack.local` | `dev123` |
+| Product Owner | `po@dodtrack.local` | `po123` |
+| Administrador | `admin@dodtrack.local` | `admin123` |
+
+## Pruebas
+
+```powershell
+python -m pytest tests --cov=app --cov-report=term-missing
+```
+
+## Despliegue público
+
+La guía para publicar un enlace compartible está en [docs/DEPLOY.md](docs/DEPLOY.md).

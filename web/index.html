@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DoDTrack — CUN</title>
+    <link rel="icon" href="/assets/img/cun-logo.png" />
+    <link rel="stylesheet" href="/assets/css/styles.css" />
+  </head>
+  <body>
+    <div class="brand-watermark" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand-block">
+        <img
+          class="brand-logo"
+          src="/assets/img/cun-logo.png"
+          alt="Logo de la Corporación Unificada Nacional de Educación Superior CUN"
+        />
+        <div>
+          <h1>DoDTrack</h1>
+          <p class="subtitle">
+            Control de la Definition of Done, criterios de aceptación y métricas por sprint
+          </p>
+          <p class="institution">
+            Corporación Unificada Nacional de Educación Superior · Ingeniería de Sistemas ·
+            10.º semestre
+          </p>
+        </div>
+      </div>
+      <div id="sessionBox" class="session-box hidden"></div>
+    </header>
+
+    <main>
+      <section id="loginSection" class="panel login-panel">
+        <h2>Ingresar</h2>
+        <p class="hint">
+          Cada rol abre su tablero. El cierre de una historia queda bloqueado si falta evidencia
+          en un ítem obligatorio.
+        </p>
+        <form id="loginForm" class="stack">
+          <label>
+            Correo
+            <input type="email" name="email" placeholder="scrum@dodtrack.local" autocomplete="username" required />
+          </label>
+          <label>
+            Contraseña
+            <input type="password" name="password" placeholder="Ver README" autocomplete="current-password" required />
+          </label>
+          <button type="submit">Entrar</button>
+        </form>
+        <p id="loginError" class="error hidden"></p>
+        <div class="credits">
+          <p>Estudiantes de 10.º semestre</p>
+          <ul>
+            <li>Edwin Alonso Trujillo Mesa</li>
+            <li>María Daniela Morales Gutiérrez</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="appSection" class="hidden">
+        <div class="layout">
+          <aside class="panel side-panel">
+            <h2 id="boardTitle">Proyecto</h2>
+            <label>
+              Seleccionar
+              <select id="projectSelect"></select>
+            </label>
+            <div id="projectMeta" class="meta"></div>
+            <h3>Miembros</h3>
+            <ul id="memberList" class="plain-list"></ul>
+            <h3>DoD vigente</h3>
+            <ul id="dodList" class="plain-list"></ul>
+            <h3>Sprints</h3>
+            <ul id="sprintList" class="plain-list clickable"></ul>
+          </aside>
+
+          <section class="panel main-panel">
+            <div class="toolbar">
+              <div>
+                <h2 id="sprintTitle">Sprint</h2>
+                <p id="roleHint" class="hint"></p>
+              </div>
+              <button id="logoutBtn" class="ghost" type="button">Cerrar sesión</button>
+            </div>
+
+            <div id="adminPanel" class="stack hidden">
+              <h3>Gestión de usuarios</h3>
+              <form id="userForm" class="inline-form">
+                <input name="name" placeholder="Nombre" required />
+                <input name="email" type="email" placeholder="Correo" required />
+                <input name="password" type="password" placeholder="Contraseña" required />
+                <select name="role">
+                  <option value="developer">Desarrollador</option>
+                  <option value="scrum_master">Scrum Master</option>
+                  <option value="product_owner">Product Owner</option>
+                  <option value="admin">Administrador</option>
+                </select>
+                <button type="submit">Crear usuario</button>
+              </form>
+              <ul id="userList" class="plain-list"></ul>
+            </div>
+
+            <div id="managePanel" class="stack hidden">
+              <form id="projectForm" class="inline-form">
+                <input name="name" placeholder="Nombre del proyecto" required />
+                <select name="scrum_master" required></select>
+                <select name="developer" required></select>
+                <select name="product_owner" required></select>
+                <button type="submit">Crear proyecto con tres roles</button>
+              </form>
+              <form id="sprintForm" class="inline-form">
+                <input name="name" placeholder="Nombre del sprint" required />
+                <button type="submit">Crear sprint</button>
+              </form>
+              <form id="dodForm" class="stack">
+                <p class="hint">Registra ocho ítems de DoD. Marca cuáles son obligatorios.</p>
+                <div id="dodEditor" class="dod-editor"></div>
+                <button type="submit">Guardar DoD del proyecto</button>
+              </form>
+            </div>
+
+            <div id="metricsBox" class="metrics-grid"></div>
+            <div class="actions" id="actionBar"></div>
+            <div id="storiesBox" class="stories"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>Proyecto académico de Gerencia en Proyectos Informáticos</p>
+      <p>Edwin Alonso Trujillo Mesa · María Daniela Morales Gutiérrez</p>
+      <p>Estudiantes de 10.º semestre · CUN</p>
+    </footer>
+
+    <template id="storyTemplate">
+      <article class="story-card">
+        <div class="story-head">
+          <div>
+            <h3 class="story-title"></h3>
+            <p class="story-status"></p>
+          </div>
+          <div class="story-badges">
+            <span class="badge compliance"></span>
+            <span class="badge reopen"></span>
+          </div>
+        </div>
+        <div class="checks"></div>
+        <div class="story-actions"></div>
+      </article>
+    </template>
+
+    <script src="/assets/js/app.js" defer></script>
+  </body>
+</html>
