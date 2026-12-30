@@ -36,6 +36,7 @@ const roleHint = document.getElementById("roleHint");
 const boardTitle = document.getElementById("boardTitle");
 const metricsBox = document.getElementById("metricsBox");
 const actionBar = document.getElementById("actionBar");
+const exportHint = document.getElementById("exportHint");
 const storiesBox = document.getElementById("storiesBox");
 const storyTemplate = document.getElementById("storyTemplate");
 const logoutBtn = document.getElementById("logoutBtn");
@@ -274,6 +275,9 @@ function renderMetrics(metrics) {
 function renderActions() {
   actionBar.innerHTML = "";
   const sprintId = state.selectedSprintId;
+  const canExport =
+    sprintId && ["product_owner", "scrum_master", "admin"].includes(state.user.role);
+  exportHint?.classList.toggle("hidden", !canExport);
   if (["developer", "scrum_master", "admin"].includes(state.user.role) && sprintId) {
     const storyBtn = document.createElement("button");
     storyBtn.type = "button";
@@ -281,7 +285,7 @@ function renderActions() {
     storyBtn.addEventListener("click", () => addStory(sprintId));
     actionBar.appendChild(storyBtn);
   }
-  if (sprintId && ["product_owner", "scrum_master", "admin"].includes(state.user.role)) {
+  if (canExport) {
     const exportWrap = document.createElement("div");
     exportWrap.className = "export-actions";
     const formatSelect = document.createElement("select");
@@ -300,7 +304,7 @@ function renderActions() {
     const exportBtn = document.createElement("button");
     exportBtn.type = "button";
     exportBtn.className = "ghost";
-    exportBtn.textContent = "Exportar reporte";
+    exportBtn.textContent = "Descargar";
     exportBtn.addEventListener("click", () => exportReport(sprintId, formatSelect.value));
     exportWrap.append(formatSelect, exportBtn);
     actionBar.appendChild(exportWrap);
