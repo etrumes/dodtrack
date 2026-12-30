@@ -9,7 +9,8 @@ const state = {
   selectedProjectId: "",
   selectedSprintId: "",
   historyEntries: [],
-  historyFilterSprintId: "",
+  historyMeta: { total: 0, page: 1, pages: 1, limit: 20 },
+  historyFilters: { sprint_id: "", sprint_number: "", q: "" },
 };
 
 const DOD_TEMPLATE = [
@@ -52,7 +53,16 @@ const dodForm = document.getElementById("dodForm");
 const dodEditor = document.getElementById("dodEditor");
 const historyPanel = document.getElementById("historyPanel");
 const historyList = document.getElementById("historyList");
-const historySprintFilter = document.getElementById("historySprintFilter");
+const historySprintNumber = document.getElementById("historySprintNumber");
+const historySearchQuery = document.getElementById("historySearchQuery");
+const historyApplyFilters = document.getElementById("historyApplyFilters");
+const historyCurrentSprint = document.getElementById("historyCurrentSprint");
+const historyClearFilters = document.getElementById("historyClearFilters");
+const historySummary = document.getElementById("historySummary");
+const historyPager = document.getElementById("historyPager");
+const historyPrevPage = document.getElementById("historyPrevPage");
+const historyNextPage = document.getElementById("historyNextPage");
+const historyPageLabel = document.getElementById("historyPageLabel");
 
 async function api(path, options = {}) {
   const headers = {
@@ -142,6 +152,7 @@ function renderSession() {
 }
 
 async function afterLogin() {
+  bindHistoryControls();
   renderSession();
   renderRolePanels();
   if (hasAction("users")) {
@@ -240,17 +251,11 @@ async function loadProjectDetail(projectId) {
   sprintList.querySelectorAll("li").forEach((item) => {
     item.addEventListener("click", async () => {
       state.selectedSprintId = item.dataset.sprintId;
-      if (historySprintFilter) {
-        historySprintFilter.value = state.selectedSprintId;
-        state.historyFilterSprintId = state.selectedSprintId;
-        renderHistoryList();
-      }
       await loadSprintDetail(state.selectedSprintId);
       sprintList.querySelectorAll("li").forEach((node) => node.classList.remove("active"));
       item.classList.add("active");
     });
   });
-  populateHistorySprintFilter(detail.sprints);
   const firstSprint = detail.sprints[0];
   if (firstSprint) {
     state.selectedSprintId = firstSprint.id;
@@ -273,61 +278,104 @@ function formatHistoryDate(value) {
   return date.toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 }
 
-function populateHistorySprintFilter(sprints) {
-  if (!historySprintFilter) return;
-  const current = state.historyFilterSprintId;
-  historySprintFilter.innerHTML =
-    `<option value="">Todos los sprints</option>` +
-    (sprints || [])
-      .map(
-        (sprint) =>
-          `<option value="${sprint.id}"${sprint.id === current ? " selected" : ""}>${sprint.name}</option>`,
-      )
-      .join("");
-  if (!historySprintFilter.dataset.bound) {
-    historySprintFilter.dataset.bound = "1";
-    historySprintFilter.addEventListener("change", () => {
-      state.historyFilterSprintId = historySprintFilter.value;
-      renderHistoryList();
-    });
+function historyQueryParams(page = state.historyMeta.page) {
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", String(state.historyMeta.limit || 20));
+  const { sprint_id, sprint_number, q } = state.historyFilters;
+  if (sprint_id) params.set("sprint_id", sprint_id);
+  if (sprint_number) params.set("sprint_number", String(sprint_number));
+  if (q) params.set("q", q);
+  return params.toString();
+}
+
+function applyHistoryFiltersFromForm(resetPage = true) {
+  state.historyFilters = {
+    sprint_id: "",
+    sprint_number: historySprintNumber?.value?.trim() || "",
+    q: historySearchQuery?.value?.trim() || "",
+  };
+  if (resetPage) state.historyMeta.page = 1;
+}
+
+function clearHistoryFilters() {
+  state.historyFilters = { sprint_id: "", sprint_number: "", q: "" };
+  state.historyMeta.page = 1;
+  if (historySprintNumber) historySprintNumber.value = "";
+  if (historySearchQuery) historySearchQuery.value = "";
+}
+
+function filterHistoryBySelectedSprint() {
+  const sprint = state.projectDetail?.sprints?.find((item) => item.id === state.selectedSprintId);
+  if (!sprint) return;
+  state.historyFilters = {
+    sprint_id: sprint.id,
+    sprint_number: sprint.sequence_number ? String(sprint.sequence_number) : "",
+    q: "",
+  };
+  state.historyMeta.page = 1;
+  if (historySprintNumber) {
+    historySprintNumber.value = sprint.sequence_number ? String(sprint.sequence_number) : "";
   }
+  if (historySearchQuery) historySearchQuery.value = "";
 }
 
 function renderHistoryList() {
   if (!historyList) return;
-  const filterId = state.historyFilterSprintId;
-  const entries = (state.historyEntries || []).filter(
-    (entry) => !filterId || entry.sprint_id === filterId,
-  );
-  if (!state.historyEntries.length) {
-    historyList.innerHTML = "<li class='hint'>Aún no hay reportes guardados.</li>";
-    return;
+  const entries = state.historyEntries || [];
+  const { total, page, pages } = state.historyMeta;
+  if (historySummary) {
+    historySummary.textContent = total
+      ? `${total} reporte(s) · página ${page} de ${pages}`
+      : "Sin resultados con los filtros actuales.";
   }
+  historyPager?.classList.toggle("hidden", pages <= 1);
+  if (historyPageLabel) historyPageLabel.textContent = `Página ${page} / ${pages}`;
+  if (historyPrevPage) historyPrevPage.disabled = page <= 1;
+  if (historyNextPage) historyNextPage.disabled = page >= pages;
+
   if (!entries.length) {
-    historyList.innerHTML = "<li class='hint'>No hay reportes para este sprint.</li>";
+    historyList.innerHTML = "<li class='hint'>No hay reportes que coincidan.</li>";
     return;
   }
   historyList.innerHTML = entries
-    .map(
-      (entry) => `
+    .map((entry) => {
+      const seq =
+        entry.sprint_sequence != null ? `Sprint #${entry.sprint_sequence} · ` : "";
+      return `
         <li>
-          <strong>${entry.sprint_name}</strong>
+          <strong>${seq}${entry.sprint_name}</strong>
           <span>DoD ${entry.cumplimientoDoD}% · Retrabajo ${entry.tasaRetrabajo}%</span>
           <span>${entry.format.toUpperCase()} · ${formatHistoryDate(entry.created_at)} · ${entry.user_name}</span>
-          <button type="button" class="ghost" data-history-id="${entry.id}" data-format="${entry.format}">
-            Volver a descargar
-          </button>
-        </li>`,
-    )
+          <div class="history-item-actions">
+            <select data-history-format="${entry.id}" aria-label="Formato de descarga">
+              <option value="pdf">PDF</option>
+              <option value="xlsx">Excel</option>
+              <option value="csv">CSV</option>
+              <option value="json">JSON</option>
+            </select>
+            <button type="button" class="ghost" data-history-id="${entry.id}">
+              Descargar
+            </button>
+          </div>
+        </li>`;
+    })
     .join("");
   historyList.querySelectorAll("button[data-history-id]").forEach((button) => {
-    button.addEventListener("click", () =>
-      downloadHistoryEntry(button.dataset.historyId, button.dataset.format),
-    );
+    button.addEventListener("click", () => {
+      const formatSelect = historyList.querySelector(
+        `select[data-history-format="${button.dataset.historyId}"]`,
+      );
+      downloadHistoryEntry(button.dataset.historyId, formatSelect?.value || "pdf");
+    });
+  });
+  historyList.querySelectorAll("select[data-history-format]").forEach((select) => {
+    const entry = entries.find((item) => item.id === select.dataset.historyFormat);
+    if (entry?.format) select.value = entry.format;
   });
 }
 
-async function loadReportHistory(projectId) {
+async function loadReportHistory(projectId, page = state.historyMeta.page) {
   const canHistory = hasAction("history");
   historyPanel?.classList.toggle("hidden", !canHistory);
   if (!canHistory || !projectId) {
@@ -336,13 +384,58 @@ async function loadReportHistory(projectId) {
     return;
   }
   try {
-    const data = await api(`/api/projects/${projectId}/report-history`);
+    const data = await api(
+      `/api/projects/${projectId}/report-history?${historyQueryParams(page)}`,
+    );
     state.historyEntries = data.entries || [];
+    state.historyMeta = {
+      total: data.total ?? 0,
+      page: data.page ?? 1,
+      pages: data.pages ?? 1,
+      limit: data.limit ?? 20,
+    };
     renderHistoryList();
   } catch (_error) {
     state.historyEntries = [];
     historyList.innerHTML = "<li class='hint'>No se pudo cargar el historial.</li>";
   }
+}
+
+function bindHistoryControls() {
+  if (!historyPanel || historyPanel.dataset.bound) return;
+  historyPanel.dataset.bound = "1";
+  historyApplyFilters?.addEventListener("click", async () => {
+    applyHistoryFiltersFromForm(true);
+    await loadReportHistory(state.selectedProjectId, 1);
+  });
+  historyClearFilters?.addEventListener("click", async () => {
+    clearHistoryFilters();
+    await loadReportHistory(state.selectedProjectId, 1);
+  });
+  historyCurrentSprint?.addEventListener("click", async () => {
+    filterHistoryBySelectedSprint();
+    await loadReportHistory(state.selectedProjectId, 1);
+  });
+  historyPrevPage?.addEventListener("click", async () => {
+    if (state.historyMeta.page <= 1) return;
+    await loadReportHistory(state.selectedProjectId, state.historyMeta.page - 1);
+  });
+  historyNextPage?.addEventListener("click", async () => {
+    if (state.historyMeta.page >= state.historyMeta.pages) return;
+    await loadReportHistory(state.selectedProjectId, state.historyMeta.page + 1);
+  });
+  let debounceTimer;
+  historySearchQuery?.addEventListener("input", () => {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(async () => {
+      applyHistoryFiltersFromForm(true);
+      await loadReportHistory(state.selectedProjectId, 1);
+    }, 400);
+  });
+  historySprintNumber?.addEventListener("change", async () => {
+    applyHistoryFiltersFromForm(true);
+    await loadReportHistory(state.selectedProjectId, 1);
+  });
 }
 
 async function loadSprintDetail(sprintId) {
@@ -434,24 +527,43 @@ async function archiveReport(sprintId, format = "json") {
   }
 }
 
-async function downloadHistoryEntry(historyId, format = "json") {
-  const response = await fetch(
-    `/api/report-history/${historyId}/download?format=${encodeURIComponent(format)}`,
-    { headers: { Authorization: `Bearer ${state.token}` } },
-  );
+async function triggerFileDownload(response, fallbackName) {
   if (!response.ok) {
-    window.alert("No se pudo descargar la copia del historial");
-    return;
+    let detail = "No se pudo descargar el archivo";
+    try {
+      const payload = await response.json();
+      if (typeof payload?.detail === "string") detail = payload.detail;
+    } catch (_error) {
+      /* respuesta no JSON */
+    }
+    window.alert(detail);
+    return false;
   }
-  const blob = await response.blob();
+  const buffer = await response.arrayBuffer();
+  const type = response.headers.get("content-type") || "application/octet-stream";
+  const blob = new Blob([buffer], { type });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   const disposition = response.headers.get("Content-Disposition") || "";
   const match = disposition.match(/filename=\"?([^\"]+)\"?/i);
-  anchor.download = match?.[1] || `dodtrack-historial.${format === "xlsx" ? "xlsx" : format}`;
+  anchor.download = match?.[1] || fallbackName;
+  document.body.appendChild(anchor);
   anchor.click();
+  anchor.remove();
   URL.revokeObjectURL(url);
+  return true;
+}
+
+async function downloadHistoryEntry(historyId, format = "pdf") {
+  const response = await fetch(
+    `/api/report-history/${historyId}/download?format=${encodeURIComponent(format)}`,
+    { headers: { Authorization: `Bearer ${state.token}` } },
+  );
+  await triggerFileDownload(
+    response,
+    `dodtrack-historial.${format === "xlsx" ? "xlsx" : format}`,
+  );
 }
 
 async function exportReport(sprintId, format = "json") {
@@ -459,20 +571,11 @@ async function exportReport(sprintId, format = "json") {
     `/api/sprints/${sprintId}/report?format=${encodeURIComponent(format)}&archive=1`,
     { headers: { Authorization: `Bearer ${state.token}` } },
   );
-  if (!response.ok) {
-    window.alert("No se pudo exportar el reporte");
-    return;
-  }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const match = disposition.match(/filename=\"?([^\"]+)\"?/i);
-  anchor.download = match?.[1] || `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`;
-  anchor.click();
-  URL.revokeObjectURL(url);
-  await loadReportHistory(state.selectedProjectId);
+  const ok = await triggerFileDownload(
+    response,
+    `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`,
+  );
+  if (ok) await loadReportHistory(state.selectedProjectId);
 }
 
 function canVerify() {

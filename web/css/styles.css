@@ -312,21 +312,52 @@ button:disabled {
   border-top: 1px solid var(--line);
 }
 
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
 .history-filter {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  margin-bottom: 0.65rem;
   font-size: 0.9rem;
+  min-width: 7rem;
 }
 
-.history-filter select {
+.history-filter-grow {
+  flex: 1 1 9rem;
+}
+
+.history-filter input {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 0.45rem 0.6rem;
   font: inherit;
   color: var(--ink);
   background: #fff;
+}
+
+.history-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.history-summary {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.history-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
 }
 
 .history-list li {
@@ -339,9 +370,19 @@ button:disabled {
   background: rgba(12, 74, 154, 0.06);
 }
 
-.history-list button {
-  align-self: flex-start;
-  margin-top: 0.2rem;
+.history-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  align-items: center;
+}
+
+.history-item-actions select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
 }
 
 .stories {

@@ -77,15 +77,41 @@
             <div id="historyPanel" class="history-panel hidden">
               <h3>Historial de reportes</h3>
               <p class="hint">
-                Copias guardadas al descargar o al pulsar <strong>Guardar en historial</strong>.
+                Busca por <strong>número de sprint</strong> (ej. 210) o texto del nombre. Paginado para proyectos grandes.
               </p>
-              <label class="history-filter">
-                Filtrar por sprint
-                <select id="historySprintFilter" aria-label="Filtrar historial por sprint">
-                  <option value="">Todos los sprints</option>
-                </select>
-              </label>
+              <div class="history-filters">
+                <label class="history-filter">
+                  Nº sprint
+                  <input
+                    id="historySprintNumber"
+                    type="number"
+                    min="1"
+                    placeholder="210"
+                    aria-label="Número de sprint"
+                  />
+                </label>
+                <label class="history-filter history-filter-grow">
+                  Buscar
+                  <input
+                    id="historySearchQuery"
+                    type="search"
+                    placeholder="Nombre o número…"
+                    aria-label="Buscar en historial"
+                  />
+                </label>
+              </div>
+              <div class="history-filter-actions">
+                <button type="button" id="historyApplyFilters" class="ghost">Aplicar filtros</button>
+                <button type="button" id="historyCurrentSprint" class="ghost">Sprint seleccionado</button>
+                <button type="button" id="historyClearFilters" class="ghost">Ver todos</button>
+              </div>
+              <p id="historySummary" class="hint history-summary"></p>
               <ul id="historyList" class="plain-list history-list"></ul>
+              <div id="historyPager" class="history-pager hidden">
+                <button type="button" id="historyPrevPage" class="ghost">Anterior</button>
+                <span id="historyPageLabel"></span>
+                <button type="button" id="historyNextPage" class="ghost">Siguiente</button>
+              </div>
             </div>
           </aside>
 
@@ -169,6 +195,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=history-sprint-filter" defer></script>
+    <script src="/assets/js/app.js?v=history-search-pdf" defer></script>
   </body>
 </html>

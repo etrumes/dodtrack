@@ -20,7 +20,13 @@ from .security import (
     verify_password,
 )
 from .report_export import build_report_payload, export_report_response, parse_format
-from .report_history import get_history_payload, list_report_history, save_report_history
+from .report_history import (
+    get_history_payload,
+    list_report_history,
+    save_report_history,
+    search_project_sprints,
+)
+from .sprint_meta import next_sprint_sequence, parse_sprint_number
 from .seed import seed_demo_data, sync_demo_report_history, sync_demo_sprint_scenarios
 from .services import (
     assert_can_close,
@@ -330,11 +336,15 @@ def create_sprint(
     with get_conn() as conn:
         get_project_or_404(conn, project_id)
         require_project_access(conn, user, project_id)
+        seq = parse_sprint_number(body.name) or next_sprint_sequence(conn, project_id)
         conn.execute(
-            "INSERT INTO sprints (id, project_id, name, status) VALUES (?, ?, ?, 'open')",
-            (sprint_id, project_id, body.name),
+            """
+            INSERT INTO sprints (id, project_id, name, status, sequence_number)
+            VALUES (?, ?, ?, 'open', ?)
+            """,
+            (sprint_id, project_id, body.name, seq),
         )
-    return {"id": sprint_id, "name": body.name}
+    return {"id": sprint_id, "name": body.name, "sequence_number": seq}
 
 
 @app.get("/api/sprints/{sprint_id}")
@@ -565,13 +575,48 @@ def archive_report(
 @app.get("/api/projects/{project_id}/report-history")
 def project_report_history(
     project_id: str,
+    sprint_id: str | None = Query(None),
+    sprint_number: int | None = Query(None, ge=1, description="Número de sprint, p. ej. 210"),
+    q: str | None = Query(None, description="Texto en el nombre o número de sprint"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
     user=Depends(require_roles("product_owner", "scrum_master", "admin")),
 ):
     with get_conn() as conn:
         get_project_or_404(conn, project_id)
         require_project_access(conn, user, project_id)
-        entries = list_report_history(conn, project_id)
-    return {"project_id": project_id, "entries": entries}
+        return list_report_history(
+            conn,
+            project_id,
+            sprint_id=sprint_id,
+            sprint_number=sprint_number,
+            q=q,
+            page=page,
+            limit=limit,
+        )
+
+
+@app.get("/api/projects/{project_id}/sprints/search")
+def search_sprints(
+    project_id: str,
+    sprint_number: int | None = Query(None, ge=1),
+    q: str | None = Query(None, min_length=1),
+    limit: int = Query(25, ge=1, le=50),
+    user=Depends(require_roles("product_owner", "scrum_master", "admin")),
+):
+    if sprint_number is None and not q:
+        raise HTTPException(status_code=400, detail="Indique q o sprint_number")
+    with get_conn() as conn:
+        get_project_or_404(conn, project_id)
+        require_project_access(conn, user, project_id)
+        items = search_project_sprints(
+            conn,
+            project_id,
+            q=q,
+            sprint_number=sprint_number,
+            limit=limit,
+        )
+    return {"project_id": project_id, "sprints": items}
 
 
 @app.get("/api/report-history/{history_id}/download")

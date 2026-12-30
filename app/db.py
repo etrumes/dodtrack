@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS sprints (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open'
+    status TEXT NOT NULL DEFAULT 'open',
+    sequence_number INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS stories (
@@ -178,6 +179,7 @@ CREATE TABLE IF NOT EXISTS report_history (
     tasa_retrabajo REAL NOT NULL,
     payload_json TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT 'export',
+    sprint_sequence INTEGER,
     created_at TEXT NOT NULL
 );
 """
@@ -191,10 +193,51 @@ def _sqlite_columns(conn, table: str) -> set[str]:
     return names
 
 
+def _backfill_sprint_sequences(conn):
+    from .sprint_meta import parse_sprint_number
+
+    projects = conn.execute("SELECT id FROM projects").fetchall()
+    for project in projects:
+        project_id = project["id"]
+        rows = conn.execute(
+            """
+            SELECT id, name, sequence_number
+            FROM sprints
+            WHERE project_id = ?
+            ORDER BY name ASC
+            """,
+            (project_id,),
+        ).fetchall()
+        fallback = 0
+        for row in rows:
+            current = row["sequence_number"]
+            if current is not None:
+                continue
+            fallback += 1
+            parsed = parse_sprint_number(row["name"])
+            seq = parsed if parsed is not None else fallback
+            conn.execute(
+                "UPDATE sprints SET sequence_number = ? WHERE id = ?",
+                (seq, row["id"]),
+            )
+    conn.execute(
+        """
+        UPDATE report_history
+        SET sprint_sequence = (
+            SELECT sequence_number FROM sprints WHERE sprints.id = report_history.sprint_id
+        )
+        WHERE sprint_sequence IS NULL
+        """
+    )
+
+
 def _migrate(conn):
     if use_postgres():
         conn.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS expires_at TEXT")
         conn.execute("ALTER TABLE stories ADD COLUMN IF NOT EXISTS ever_closed INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE sprints ADD COLUMN IF NOT EXISTS sequence_number INTEGER")
+        conn.execute("ALTER TABLE report_history ADD COLUMN IF NOT EXISTS sprint_sequence INTEGER")
+        _backfill_sprint_sequences(conn)
         return
     session_cols = _sqlite_columns(conn, "sessions")
     if "expires_at" not in session_cols:
@@ -205,6 +248,13 @@ def _migrate(conn):
     conn.execute(
         "UPDATE stories SET ever_closed = 1 WHERE status = 'closed' OR reopen_count > 0"
     )
+    sprint_cols = _sqlite_columns(conn, "sprints")
+    if "sequence_number" not in sprint_cols:
+        conn.execute("ALTER TABLE sprints ADD COLUMN sequence_number INTEGER")
+    history_cols = _sqlite_columns(conn, "report_history")
+    if history_cols and "sprint_sequence" not in history_cols:
+        conn.execute("ALTER TABLE report_history ADD COLUMN sprint_sequence INTEGER")
+    _backfill_sprint_sequences(conn)
 
 
 def init_db():

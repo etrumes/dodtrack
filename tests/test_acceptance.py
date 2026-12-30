@@ -260,11 +260,18 @@ def test_demo_report_history_has_four_archived_sprints(client):
         headers=auth_header(po),
     )
     assert history.status_code == 200, history.text
-    entries = history.json()["entries"]
-    assert len(entries) >= len(DEMO_SPRINT_SCENARIOS)
-    sprint_names = {entry["sprint_name"] for entry in entries}
+    body = history.json()
+    assert body["total"] >= len(DEMO_SPRINT_SCENARIOS)
+    sprint_names = {entry["sprint_name"] for entry in body["entries"]}
     for scenario in DEMO_SPRINT_SCENARIOS:
         assert scenario["name"] in sprint_names
+
+    filtered = client.get(
+        f"/api/projects/{project_id}/report-history?sprint_number=1",
+        headers=auth_header(po),
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] >= 1
 
 
 def test_export_report_csv_xlsx_and_pdf(client):

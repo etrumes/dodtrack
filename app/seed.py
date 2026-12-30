@@ -4,6 +4,7 @@ from __future__ import annotations
 from .db import get_app_meta, get_conn, init_db, new_id, set_app_meta
 from .security import hash_password
 from .services import utc_now
+from .sprint_meta import parse_sprint_number
 
 DEMO_PROJECT_NAME = "Portal interno DoDTrack"
 
@@ -223,9 +224,13 @@ def _insert_story_bundle(
 def _seed_demo_sprints(conn, project_id: str) -> None:
     for scenario in DEMO_SPRINT_SCENARIOS:
         sprint_id = new_id()
+        sequence = parse_sprint_number(scenario["name"])
         conn.execute(
-            "INSERT INTO sprints (id, project_id, name, status) VALUES (?, ?, ?, ?)",
-            (sprint_id, project_id, scenario["name"], scenario["status"]),
+            """
+            INSERT INTO sprints (id, project_id, name, status, sequence_number)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (sprint_id, project_id, scenario["name"], scenario["status"], sequence),
         )
         for title, dod_pass, closed, reopen_count in scenario["stories"]:
             _insert_story_bundle(

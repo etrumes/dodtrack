@@ -1,10 +1,38 @@
 # -*- coding: utf-8 -*-
 import json
+import math
 
 from fastapi import HTTPException
 
-from .db import dump_json, new_id, rows_to_list
+from .db import dump_json, new_id, rows_to_list, use_postgres
+from .sprint_meta import parse_sprint_number
 from .services import utc_now
+
+
+def _history_row_dict(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "project_id": row["project_id"],
+        "sprint_id": row["sprint_id"],
+        "format": row["format"],
+        "sprint_name": row["sprint_name"],
+        "sprint_sequence": row.get("sprint_sequence"),
+        "cumplimientoDoD": row["cumplimiento_dod"],
+        "tasaRetrabajo": row["tasa_retrabajo"],
+        "source": row["source"],
+        "created_at": row["created_at"],
+        "user_name": row["user_name"],
+    }
+
+
+def _sprint_sequence(conn, sprint_id: str, sprint_name: str) -> int | None:
+    row = conn.execute(
+        "SELECT sequence_number FROM sprints WHERE id = ?",
+        (sprint_id,),
+    ).fetchone()
+    if row and row["sequence_number"] is not None:
+        return int(row["sequence_number"])
+    return parse_sprint_number(sprint_name)
 
 
 def save_report_history(
@@ -19,13 +47,16 @@ def save_report_history(
 ) -> str:
     history_id = new_id()
     metrics = payload.get("metrics") or {}
+    sprint_name = payload["sprint"].get("name", "Sprint")
+    sprint_sequence = _sprint_sequence(conn, sprint_id, sprint_name)
     conn.execute(
         """
         INSERT INTO report_history (
             id, project_id, sprint_id, user_id, format, sprint_name,
-            cumplimiento_dod, tasa_retrabajo, payload_json, source, created_at
+            cumplimiento_dod, tasa_retrabajo, payload_json, source,
+            sprint_sequence, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             history_id,
@@ -33,27 +64,67 @@ def save_report_history(
             sprint_id,
             user_id,
             fmt,
-            payload["sprint"].get("name", "Sprint"),
+            sprint_name,
             metrics.get("cumplimientoDoD", 0),
             metrics.get("tasaRetrabajo", 0),
             dump_json(payload),
             source,
+            sprint_sequence,
             utc_now(),
         ),
     )
     return history_id
 
 
-def list_report_history(conn, project_id: str) -> list[dict]:
+def list_report_history(
+    conn,
+    project_id: str,
+    *,
+    sprint_id: str | None = None,
+    sprint_number: int | None = None,
+    q: str | None = None,
+    page: int = 1,
+    limit: int = 20,
+) -> dict:
+    page = max(page, 1)
+    limit = min(max(limit, 1), 100)
+    where = ["h.project_id = ?"]
+    params: list = [project_id]
+
+    if sprint_id:
+        where.append("h.sprint_id = ?")
+        params.append(sprint_id)
+    if sprint_number is not None:
+        where.append("h.sprint_sequence = ?")
+        params.append(sprint_number)
+    if q:
+        term = f"%{q.strip()}%"
+        where.append("(h.sprint_name LIKE ? OR CAST(h.sprint_sequence AS TEXT) LIKE ?)")
+        params.extend([term, term])
+
+    where_sql = " AND ".join(where)
+    total_row = conn.execute(
+        f"SELECT COUNT(*) AS c FROM report_history h WHERE {where_sql}",
+        tuple(params),
+    ).fetchone()
+    total = int(total_row["c"])
+    offset = (page - 1) * limit
+    history_order = (
+        "h.sprint_sequence DESC NULLS LAST, h.created_at DESC, h.sprint_name ASC"
+        if use_postgres()
+        else "h.sprint_sequence IS NULL, h.sprint_sequence DESC, h.created_at DESC, h.sprint_name ASC"
+    )
+
     rows = rows_to_list(
         conn.execute(
-            """
+            f"""
             SELECT
                 h.id,
                 h.project_id,
                 h.sprint_id,
                 h.format,
                 h.sprint_name,
+                h.sprint_sequence,
                 h.cumplimiento_dod,
                 h.tasa_retrabajo,
                 h.source,
@@ -61,24 +132,65 @@ def list_report_history(conn, project_id: str) -> list[dict]:
                 u.name AS user_name
             FROM report_history h
             JOIN users u ON u.id = h.user_id
-            WHERE h.project_id = ?
-            ORDER BY h.created_at DESC, h.sprint_name ASC
+            WHERE {where_sql}
+            ORDER BY {history_order}
+            LIMIT ? OFFSET ?
             """,
-            (project_id,),
+            tuple([*params, limit, offset]),
+        ).fetchall()
+    )
+    pages = max(1, math.ceil(total / limit)) if total else 1
+    return {
+        "project_id": project_id,
+        "entries": [_history_row_dict(row) for row in rows],
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": pages,
+    }
+
+
+def search_project_sprints(
+    conn,
+    project_id: str,
+    *,
+    q: str | None = None,
+    sprint_number: int | None = None,
+    limit: int = 25,
+) -> list[dict]:
+    limit = min(max(limit, 1), 50)
+    where = ["project_id = ?"]
+    params: list = [project_id]
+    if sprint_number is not None:
+        where.append("sequence_number = ?")
+        params.append(sprint_number)
+    elif q:
+        term = f"%{q.strip()}%"
+        where.append("(name LIKE ? OR CAST(sequence_number AS TEXT) LIKE ?)")
+        params.extend([term, term])
+    sprint_order = (
+        "sequence_number ASC NULLS LAST, name ASC"
+        if use_postgres()
+        else "sequence_number IS NULL, sequence_number ASC, name ASC"
+    )
+    rows = rows_to_list(
+        conn.execute(
+            f"""
+            SELECT id, name, status, sequence_number
+            FROM sprints
+            WHERE {" AND ".join(where)}
+            ORDER BY {sprint_order}
+            LIMIT ?
+            """,
+            tuple([*params, limit]),
         ).fetchall()
     )
     return [
         {
             "id": row["id"],
-            "project_id": row["project_id"],
-            "sprint_id": row["sprint_id"],
-            "format": row["format"],
-            "sprint_name": row["sprint_name"],
-            "cumplimientoDoD": row["cumplimiento_dod"],
-            "tasaRetrabajo": row["tasa_retrabajo"],
-            "source": row["source"],
-            "created_at": row["created_at"],
-            "user_name": row["user_name"],
+            "name": row["name"],
+            "status": row["status"],
+            "sequence_number": row.get("sequence_number"),
         }
         for row in rows
     ]

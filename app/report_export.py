@@ -268,23 +268,44 @@ def render_xlsx(payload: dict) -> bytes:
     return buffer.getvalue()
 
 
+def _pdf_header_font(base_font: str) -> str:
+    if base_font == "DoDTrack":
+        return "DoDTrack-Bold" if "DoDTrack-Bold" in pdfmetrics.getRegisteredFontNames() else "DoDTrack"
+    if base_font == "Helvetica":
+        return "Helvetica-Bold"
+    return base_font
+
+
 def _register_pdf_fonts() -> str:
-    regular_paths = (
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-        Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
-        Path("C:/Windows/Fonts/arial.ttf"),
+    bundled = Path(__file__).resolve().parent / "fonts"
+    candidates = (
+        (bundled / "DejaVuSans.ttf", bundled / "DejaVuSans-Bold.ttf"),
+        (
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ),
+        (
+            Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+        ),
+        (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")),
     )
-    for path in regular_paths:
-        if path.exists():
-            pdfmetrics.registerFont(TTFont("DoDTrack", str(path)))
-            bold_path = path.with_name(path.name.replace(".ttf", "bd.ttf"))
-            if path.name.lower() == "arial.ttf":
-                bold_path = Path("C:/Windows/Fonts/arialbd.ttf")
-            if bold_path.exists():
-                pdfmetrics.registerFont(TTFont("DoDTrack-Bold", str(bold_path)))
-            else:
-                pdfmetrics.registerFontFamily("DoDTrack", normal="DoDTrack", bold="DoDTrack")
-            return "DoDTrack"
+    for regular, bold in candidates:
+        if not regular.exists():
+            continue
+        pdfmetrics.registerFont(TTFont("DoDTrack", str(regular)))
+        if bold.exists():
+            pdfmetrics.registerFont(TTFont("DoDTrack-Bold", str(bold)))
+            pdfmetrics.registerFontFamily(
+                "DoDTrack",
+                normal="DoDTrack",
+                bold="DoDTrack-Bold",
+                italic="DoDTrack",
+                boldItalic="DoDTrack-Bold",
+            )
+        else:
+            pdfmetrics.registerFontFamily("DoDTrack", normal="DoDTrack", bold="DoDTrack")
+        return "DoDTrack"
     return "Helvetica"
 
 
@@ -293,7 +314,7 @@ def _pdf_table_style(font: str, header_color: str) -> TableStyle:
         [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(header_color)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), f"{font}-Bold" if font == "DoDTrack" else font),
+            ("FONTNAME", (0, 0), (-1, 0), _pdf_header_font(font)),
             ("FONTNAME", (0, 1), (-1, -1), font),
             ("FONTSIZE", (0, 0), (-1, -1), 9),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#9AA68A")),
@@ -308,9 +329,26 @@ def _pdf_table_style(font: str, header_color: str) -> TableStyle:
     )
 
 
+def _pdf_plain(text: str) -> str:
+    """Evita fallos de PDF cuando no hay fuente Unicode embebida."""
+    plain = str(text)
+    replacements = {
+        "·": " - ",
+        "—": "-",
+        "–": "-",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+    }
+    for source, target in replacements.items():
+        plain = plain.replace(source, target)
+    return plain.encode("ascii", "replace").decode("ascii")
+
+
 def _escape_pdf(text: str) -> str:
     return (
-        str(text)
+        _pdf_plain(text)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
