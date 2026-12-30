@@ -17,6 +17,34 @@ def auth_header(session: dict) -> dict:
     return {"Authorization": session["Authorization"]}
 
 
+def test_ca00_demo_sprint_catalog_persists_with_target_compliance(client):
+    from app.db import get_app_meta, get_conn
+    from app.seed import (
+        APP_META_DEMO_SPRINT_CATALOG,
+        DEMO_PROJECT_NAME,
+        DEMO_SPRINT_CATALOG_VERSION,
+        DEMO_SPRINT_SCENARIOS,
+    )
+
+    with get_conn() as conn:
+        stored = get_app_meta(conn, APP_META_DEMO_SPRINT_CATALOG)
+        assert stored == DEMO_SPRINT_CATALOG_VERSION
+
+    scrum = login(client, "scrum@dodtrack.local", "scrum123")
+    projects = client.get("/api/projects", headers=auth_header(scrum)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
+    project = client.get(f"/api/projects/{project_id}", headers=auth_header(scrum)).json()
+    sprint_names = {item["name"] for item in project["sprints"]}
+    for scenario in DEMO_SPRINT_SCENARIOS:
+        assert scenario["name"] in sprint_names
+
+    targets = (95.83, 75.0, 50.0, 47.92)
+    for scenario, expected in zip(DEMO_SPRINT_SCENARIOS, targets, strict=True):
+        sprint_id = next(s["id"] for s in project["sprints"] if s["name"] == scenario["name"])
+        metrics = client.get(f"/api/sprints/{sprint_id}/metrics", headers=auth_header(scrum)).json()
+        assert metrics["cumplimientoDoD"] == expected
+
+
 def test_ca01_login_opens_role_board(client):
     session = login(client, "scrum@dodtrack.local", "scrum123")
     me = client.get("/api/me", headers=auth_header(session))
@@ -77,7 +105,9 @@ def test_ca03_create_project_visible_to_three_roles(client):
 def test_ca04_register_dod_eight_items_six_mandatory(client):
     scrum = login(client, "scrum@dodtrack.local", "scrum123")
     projects = client.get("/api/projects", headers=auth_header(scrum)).json()
-    project_id = projects[0]["id"]
+    project_id = next(
+        item["id"] for item in projects if item["name"] == "Proyecto aceptación CA-03"
+    )
     items = [
         {"description": desc, "iso_characteristic": iso, "mandatory": mandatory}
         for desc, iso, mandatory in DOD_ITEMS
@@ -121,10 +151,14 @@ def test_ca05_create_sprint_and_four_stories(client):
 
 
 def _pilot_story(client, headers):
+    from app.seed import DEMO_SPRINT_WORKFLOW_NAME, DEMO_PROJECT_NAME
+
     projects = client.get("/api/projects", headers=headers).json()
-    project_id = next(item["id"] for item in projects if item["name"] == "Portal interno DoDTrack")
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
     project = client.get(f"/api/projects/{project_id}", headers=headers).json()
-    sprint_id = next(item["id"] for item in project["sprints"] if item["name"] == "Sprint piloto 1")
+    sprint_id = next(
+        item["id"] for item in project["sprints"] if item["name"] == DEMO_SPRINT_WORKFLOW_NAME
+    )
     sprint = client.get(f"/api/sprints/{sprint_id}", headers=headers).json()
     story = next(item for item in sprint["stories"] if item["status"] != "closed")
     return sprint_id, story
@@ -165,7 +199,10 @@ def test_ca08_reopen_creates_rework(client):
     projects = client.get("/api/projects", headers=auth_header(developer)).json()
     project_id = next(item["id"] for item in projects if item["name"] == "Portal interno DoDTrack")
     project = client.get(f"/api/projects/{project_id}", headers=auth_header(developer)).json()
-    sprint_id = next(item["id"] for item in project["sprints"] if item["name"] == "Sprint piloto 1")
+    from app.seed import DEMO_SPRINT_SCENARIOS
+
+    sprint_two_name = DEMO_SPRINT_SCENARIOS[1]["name"]
+    sprint_id = next(item["id"] for item in project["sprints"] if item["name"] == sprint_two_name)
     sprint = client.get(f"/api/sprints/{sprint_id}", headers=auth_header(developer)).json()
     story = next(item for item in sprint["stories"] if item["status"] == "closed")
     reopened = client.post(

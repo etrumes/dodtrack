@@ -29,7 +29,8 @@ dodtrack/
 - Verificación con evidencia y bloqueo de cierre en el servidor
 - Métricas de cumplimiento y retrabajo
 - Exportación del reporte por sprint en **JSON**, **CSV**, **Excel** y **PDF**
-- Persistencia SQLite en local y PostgreSQL cuando existe `DATABASE_URL`
+- Persistencia en **SQLite** (`data/dodtrack.sqlite3`) o **PostgreSQL** (`DATABASE_URL`, p. ej. Render): historias, verificaciones DoD, métricas y exportación de informes leen la misma base
+- Cuatro sprints demo precargados (cumplimiento DoD ~96 %, 75 %, 50 % y ~48 %); se migran una sola vez al desplegar y luego permanecen en la base
 
 ## Ejecutar en local
 

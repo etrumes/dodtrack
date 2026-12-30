@@ -161,6 +161,11 @@ CREATE TABLE IF NOT EXISTS rework_events (
     hours REAL NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -206,3 +211,29 @@ def rows_to_list(rows):
 
 def dump_json(data) -> str:
     return json.dumps(data, ensure_ascii=False)
+
+
+def get_app_meta(conn: CompatConn, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM app_meta WHERE key = ?", (key,)).fetchone()
+    if not row:
+        return None
+    return row["value"]
+
+
+def set_app_meta(conn: CompatConn, key: str, value: str) -> None:
+    if use_postgres():
+        conn.execute(
+            """
+            INSERT INTO app_meta (key, value) VALUES (?, ?)
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
+        )
+        return
+    conn.execute(
+        """
+        INSERT INTO app_meta (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (key, value),
+    )

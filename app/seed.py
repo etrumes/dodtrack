@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
-from .db import get_conn, init_db, new_id
+from __future__ import annotations
+
+from .db import get_app_meta, get_conn, init_db, new_id, set_app_meta
 from .security import hash_password
+from .services import utc_now
+
+DEMO_PROJECT_NAME = "Portal interno DoDTrack"
 
 DOD_ITEMS = [
     ("La historia cumple sus criterios de aceptación", "Adecuación funcional", 1),
@@ -12,24 +17,6 @@ DOD_ITEMS = [
     ("El cambio se integró en la rama acordada", "Compatibilidad", 0),
     ("El tiempo de la operación principal está medido", "Eficiencia de desempeño", 0),
 ]
-
-SPRINT_ONE = (
-    "Registrar verificación de DoD",
-    "Bloquear cierre incompleto",
-    "Mostrar métricas del sprint",
-    "Exportar reporte de calidad",
-)
-
-SPRINT_TWO = (
-    "Autenticar usuarios por rol",
-    "Crear proyecto con tres roles",
-    "Definir la DoD del proyecto",
-    "Registrar criterios de aceptación",
-    "Consultar tablero de métricas",
-    "Reabrir historia con retrabajo",
-    "Negar DoD al desarrollador",
-    "Medir tiempo de verificación",
-)
 
 # Cuentas demo: docente como Scrum Master; integrantes como desarrollador y PO.
 DEMO_USERS = [
@@ -44,24 +31,217 @@ DEMO_PROFILES = {
     for name, email, _password, role in DEMO_USERS
 }
 
+# Escenario demo: cumplimiento DoD medio por sprint ≈ 95.8 %, 75 %, 50 %, 47.2 % (~48 %).
+# mandatory_dod_pass: ítems obligatorios de DoD verificados como cumplidos (de 6).
+DEMO_SPRINT_SCENARIOS = [
+    {
+        "name": "Sprint 1 · Foundation & MVP",
+        "status": "closed",
+        "stories": [
+            ("Autenticación por rol y sesión segura", 6, True, 0),
+            ("Alta de proyecto y membresía Scrum", 6, True, 0),
+            ("Catálogo de criterios DoD del proyecto", 6, True, 0),
+            ("Onboarding y ayuda contextual", 5, False, 0),
+        ],
+    },
+    {
+        "name": "Sprint 2 · Definition of Done & quality gates",
+        "status": "closed",
+        "stories": [
+            ("Checklist DoD por historia con evidencia", 6, True, 0),
+            ("Bloqueo de cierre sin DoD completa", 6, True, 1),
+            ("Verificación con latencia medible", 3, False, 0),
+            ("Registro de criterios de aceptación", 3, False, 0),
+        ],
+    },
+    {
+        "name": "Sprint 3 · Metrics & flow efficiency",
+        "status": "closed",
+        "stories": [
+            ("Tablero de cumplimiento por sprint", 3, False, 0),
+            ("Indicadores de retrabajo y reapertura", 3, False, 0),
+            ("Velocidad y burn-down operativo", 3, False, 0),
+            ("Alertas de historias estancadas", 3, False, 0),
+        ],
+    },
+    {
+        "name": "Sprint 4 · Release readiness & reporting",
+        "status": "open",
+        "stories": [
+            ("Exportación de reporte ejecutivo (JSON/CSV)", 3, False, 0),
+            ("Plantillas Excel y PDF para auditoría", 3, False, 0),
+            ("Integración CI con validación DoD", 3, False, 0),
+            ("Despliegue gestionado en entorno cloud", 3, False, 0),
+            ("Hardening de secretos y variables", 3, False, 0),
+            ("Runbook de rollback y monitoreo", 3, False, 0),
+            ("Pruebas de humo post-despliegue", 3, False, 0),
+            ("Capacitación del equipo en DoDTrack", 2, False, 0),
+        ],
+    },
+]
 
-def _insert_stories(conn, sprint_id: str, titles):
-    for title in titles:
-        story_id = new_id()
+# Primer sprint con historias de demo (tests de aceptación).
+DEMO_SPRINT_WORKFLOW_NAME = DEMO_SPRINT_SCENARIOS[3]["name"]
+
+# Versión del catálogo demo en PostgreSQL/SQLite; solo se re-siembra al subir esta versión.
+DEMO_SPRINT_CATALOG_VERSION = "2"
+APP_META_DEMO_SPRINT_CATALOG = "demo_sprint_catalog_version"
+
+
+def _mandatory_dod_ids(conn, project_id: str) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT id FROM dod_criteria
+        WHERE project_id = ? AND mandatory = 1
+        ORDER BY description
+        """,
+        (project_id,),
+    ).fetchall()
+    return [row["id"] for row in rows]
+
+
+def _insert_story_bundle(
+    conn,
+    *,
+    sprint_id: str,
+    project_id: str,
+    title: str,
+    mandatory_dod_pass: int,
+    closed: bool,
+    reopen_count: int,
+) -> None:
+    story_id = new_id()
+    ever_closed = 1 if closed or reopen_count > 0 else 0
+    status = "closed" if closed else "in_progress"
+    conn.execute(
+        """
+        INSERT INTO stories (id, sprint_id, title, points, status, reopen_count, ever_closed)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (story_id, sprint_id, title, 5, status, reopen_count, ever_closed),
+    )
+    acceptance_id = new_id()
+    conn.execute(
+        """
+        INSERT INTO acceptance_criteria (id, story_id, description, mandatory)
+        VALUES (?, ?, ?, ?)
+        """,
+        (acceptance_id, story_id, f"Criterio de aceptación verificable: {title}", 1),
+    )
+
+    dod_ids = _mandatory_dod_ids(conn, project_id)
+    cap = min(max(mandatory_dod_pass, 0), len(dod_ids))
+    now_ms = 120
+
+    for index, dod_id in enumerate(dod_ids):
+        if index < cap:
+            conn.execute(
+                """
+                INSERT INTO verifications (
+                    id, story_id, target_type, target_id, result, evidence,
+                    created_at, latency_ms
+                )
+                VALUES (?, ?, 'dod', ?, 1, ?, ?, ?)
+                """,
+                (
+                    new_id(),
+                    story_id,
+                    dod_id,
+                    "Evidencia demo registrada en DoDTrack",
+                    utc_now(),
+                    now_ms,
+                ),
+            )
+
+    if closed:
         conn.execute(
             """
-            INSERT INTO stories (id, sprint_id, title, points, status, reopen_count, ever_closed)
-            VALUES (?, ?, ?, ?, ?, 0, 0)
+            INSERT INTO verifications (
+                id, story_id, target_type, target_id, result, evidence,
+                created_at, latency_ms
+            )
+            VALUES (?, ?, 'acceptance', ?, 1, ?, ?, ?)
             """,
-            (story_id, sprint_id, title, 3, "in_progress"),
+            (
+                new_id(),
+                story_id,
+                acceptance_id,
+                "Aceptación validada en entorno de prueba",
+                utc_now(),
+                now_ms,
+            ),
         )
+
+
+def _seed_demo_sprints(conn, project_id: str) -> None:
+    for scenario in DEMO_SPRINT_SCENARIOS:
+        sprint_id = new_id()
         conn.execute(
-            """
-            INSERT INTO acceptance_criteria (id, story_id, description, mandatory)
-            VALUES (?, ?, ?, ?)
-            """,
-            (new_id(), story_id, f"Criterio funcional verificable para {title}", 1),
+            "INSERT INTO sprints (id, project_id, name, status) VALUES (?, ?, ?, ?)",
+            (sprint_id, project_id, scenario["name"], scenario["status"]),
         )
+        for title, dod_pass, closed, reopen_count in scenario["stories"]:
+            _insert_story_bundle(
+                conn,
+                sprint_id=sprint_id,
+                project_id=project_id,
+                title=title,
+                mandatory_dod_pass=dod_pass,
+                closed=closed,
+                reopen_count=reopen_count,
+            )
+
+
+def _delete_project_sprints(conn, project_id: str) -> None:
+    conn.execute("DELETE FROM sprints WHERE project_id = ?", (project_id,))
+
+
+def _expected_sprint_names() -> list[str]:
+    return [item["name"] for item in DEMO_SPRINT_SCENARIOS]
+
+
+def _list_demo_sprint_names(conn, project_id: str) -> list[str]:
+    rows = conn.execute(
+        "SELECT name FROM sprints WHERE project_id = ? ORDER BY name",
+        (project_id,),
+    ).fetchall()
+    return [row["name"] for row in rows]
+
+
+def _mark_demo_sprint_catalog(conn) -> None:
+    set_app_meta(conn, APP_META_DEMO_SPRINT_CATALOG, DEMO_SPRINT_CATALOG_VERSION)
+
+
+def sync_demo_sprint_scenarios() -> None:
+    """Aplica una sola vez el catálogo demo; luego persiste en la base relacional."""
+    with get_conn() as conn:
+        project = conn.execute(
+            "SELECT id FROM projects WHERE name = ?",
+            (DEMO_PROJECT_NAME,),
+        ).fetchone()
+        if not project:
+            return
+        project_id = project["id"]
+        catalog_version = get_app_meta(conn, APP_META_DEMO_SPRINT_CATALOG)
+        if catalog_version == DEMO_SPRINT_CATALOG_VERSION:
+            return
+
+        existing = _list_demo_sprint_names(conn, project_id)
+        expected = _expected_sprint_names()
+        if catalog_version is None and existing == expected:
+            _mark_demo_sprint_catalog(conn)
+            return
+
+        dev = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            ("dev@dodtrack.local",),
+        ).fetchone()
+        if not dev:
+            return
+
+        _delete_project_sprints(conn, project_id)
+        _seed_demo_sprints(conn, project_id)
+        _mark_demo_sprint_catalog(conn)
 
 
 def sync_demo_user_names():
@@ -98,7 +278,7 @@ def seed_demo_data():
         project_id = new_id()
         conn.execute(
             "INSERT INTO projects (id, name, status) VALUES (?, ?, ?)",
-            (project_id, "Portal interno DoDTrack", "active"),
+            (project_id, DEMO_PROJECT_NAME, "active"),
         )
         member_map = {
             "scrum@dodtrack.local": "scrum_master",
@@ -123,16 +303,5 @@ def seed_demo_data():
                 (new_id(), project_id, desc, mandatory, iso),
             )
 
-        sprint_one = new_id()
-        conn.execute(
-            "INSERT INTO sprints (id, project_id, name, status) VALUES (?, ?, ?, ?)",
-            (sprint_one, project_id, "Sprint piloto 1", "open"),
-        )
-        _insert_stories(conn, sprint_one, SPRINT_ONE)
-
-        sprint_two = new_id()
-        conn.execute(
-            "INSERT INTO sprints (id, project_id, name, status) VALUES (?, ?, ?, ?)",
-            (sprint_two, project_id, "Sprint piloto 2", "open"),
-        )
-        _insert_stories(conn, sprint_two, SPRINT_TWO)
+        _seed_demo_sprints(conn, project_id)
+        _mark_demo_sprint_catalog(conn)

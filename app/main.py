@@ -20,7 +20,7 @@ from .security import (
     verify_password,
 )
 from .report_export import build_report_payload, export_report_response, parse_format
-from .seed import seed_demo_data
+from .seed import seed_demo_data, sync_demo_sprint_scenarios
 from .services import (
     assert_can_close,
     get_project_or_404,
@@ -111,6 +111,7 @@ class ReopenBody(BaseModel):
 def startup():
     init_db()
     seed_demo_data()
+    sync_demo_sprint_scenarios()
 
 
 @app.get("/api/health")
