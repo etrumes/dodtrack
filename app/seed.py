@@ -39,7 +39,10 @@ DEMO_USERS = [
     ("Edwin Alonso Trujillo Mesa", "po@dodtrack.local", "po123", "product_owner"),
 ]
 
-DEMO_DISPLAY_NAMES = {email: name for name, email, _password, _role in DEMO_USERS}
+DEMO_PROFILES = {
+    email: {"name": name, "role": role}
+    for name, email, _password, role in DEMO_USERS
+}
 
 
 def _insert_stories(conn, sprint_id: str, titles):
@@ -62,12 +65,12 @@ def _insert_stories(conn, sprint_id: str, titles):
 
 
 def sync_demo_user_names():
-    """Actualiza nombres en bases ya sembradas (p. ej. PostgreSQL en Render)."""
+    """Actualiza nombre y rol de cuentas demo en bases ya sembradas."""
     with get_conn() as conn:
-        for email, name in DEMO_DISPLAY_NAMES.items():
+        for email, profile in DEMO_PROFILES.items():
             conn.execute(
-                "UPDATE users SET name = ? WHERE email = ?",
-                (name, email),
+                "UPDATE users SET name = ?, role = ? WHERE email = ?",
+                (profile["name"], profile["role"], email),
             )
         conn.commit()
 

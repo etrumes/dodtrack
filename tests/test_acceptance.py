@@ -25,6 +25,7 @@ def test_ca01_login_opens_role_board(client):
     assert body["user"]["role"] == "scrum_master"
     assert body["user"]["name"] == "María Eugenia Soler Huertas"
     assert body["board"]["title"]
+    assert "dod" in body["board"]["actions"]
 
 
 def test_demo_integrants_match_roles(client):
@@ -35,7 +36,6 @@ def test_demo_integrants_match_roles(client):
     assert by_email["dev@dodtrack.local"]["role"] == "developer"
     assert by_email["po@dodtrack.local"]["name"] == "Edwin Alonso Trujillo Mesa"
     assert by_email["po@dodtrack.local"]["role"] == "product_owner"
-    assert "dod" in body["board"]["actions"]
 
 
 def test_ca02_rejects_wrong_password(client):
