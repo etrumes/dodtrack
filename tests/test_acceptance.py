@@ -220,7 +220,8 @@ def test_export_report_csv_xlsx_and_pdf(client):
     csv_resp = client.get(f"/api/sprints/{sprint_id}/report?format=csv", headers=headers)
     assert csv_resp.status_code == 200
     assert "text/csv" in csv_resp.headers.get("content-type", "")
-    assert "Cumplimiento DoD" in csv_resp.text
+    assert "Cumplimiento DoD (%)" in csv_resp.text
+    assert "En curso" in csv_resp.text or "Historias" in csv_resp.text
 
     xlsx_resp = client.get(f"/api/sprints/{sprint_id}/report?format=xlsx", headers=headers)
     assert xlsx_resp.status_code == 200

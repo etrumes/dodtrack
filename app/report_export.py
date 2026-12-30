@@ -9,10 +9,12 @@ from typing import Literal
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, Response
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -26,6 +28,63 @@ from .services import (
 )
 
 ReportFormat = Literal["json", "csv", "xlsx", "pdf"]
+
+METRIC_ROWS = (
+    ("Cumplimiento DoD (%)", "cumplimientoDoD"),
+    ("Tasa de retrabajo (%)", "tasaRetrabajo"),
+    ("Historias cerradas", "historiasCerradas"),
+    ("Historias reabiertas", "historiasReabiertas"),
+    ("Historias totales", "historiasTotal"),
+    ("Tiempo verificación (ms)", "tiempoVerificacionMs"),
+)
+
+STORY_HEADERS = (
+    "Historia",
+    "Estado",
+    "Puntos",
+    "Cumplimiento DoD (%)",
+    "Reaperturas",
+)
+
+
+def _status_label(status: str) -> str:
+    return {"in_progress": "En curso", "closed": "Cerrada"}.get(status, status)
+
+
+def _format_exported_at(iso_value: str) -> str:
+    try:
+        normalized = iso_value.replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(normalized)
+        return parsed.strftime("%d/%m/%Y %H:%M UTC")
+    except ValueError:
+        return iso_value
+
+
+def _autosize_columns(ws, *, min_width: float = 12, max_width: float = 58):
+    for column_cells in ws.columns:
+        letter = get_column_letter(column_cells[0].column)
+        longest = 0
+        for cell in column_cells:
+            if cell.value is None:
+                continue
+            lines = str(cell.value).splitlines()
+            longest = max(longest, max(len(line) for line in lines))
+        ws.column_dimensions[letter].width = min(max_width, max(min_width, longest + 2))
+
+
+def _story_table_rows(payload: dict) -> list[list]:
+    rows = [list(STORY_HEADERS)]
+    for story in payload["stories"]:
+        rows.append(
+            [
+                story["title"] or "",
+                _status_label(story["status"]),
+                story.get("points", 0),
+                story.get("compliance", 0),
+                story.get("reopen_count", 0),
+            ]
+        )
+    return rows
 
 
 def _safe_filename_part(text: str) -> str:
@@ -114,36 +173,27 @@ def export_report_response(payload: dict, fmt: ReportFormat):
 
 def render_csv(payload: dict) -> str:
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(["DoDTrack — Reporte de sprint"])
-    writer.writerow(["Proyecto", payload["project"]["name"]])
-    writer.writerow(["Sprint", payload["sprint"]["name"]])
-    writer.writerow(["Exportado", payload["exported_at"]])
-    writer.writerow([])
-    writer.writerow(["Métrica", "Valor"])
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    exported = _format_exported_at(payload["exported_at"])
     metrics = payload["metrics"]
-    writer.writerow(["Cumplimiento DoD (%)", metrics["cumplimientoDoD"]])
-    writer.writerow(["Tasa de retrabajo (%)", metrics["tasaRetrabajo"]])
-    writer.writerow(["Historias cerradas", metrics["historiasCerradas"]])
-    writer.writerow(["Historias reabiertas", metrics["historiasReabiertas"]])
-    writer.writerow(["Historias totales", metrics["historiasTotal"]])
-    writer.writerow(["Tiempo verificación (ms)", metrics["tiempoVerificacionMs"]])
+    writer.writerow(["Sección", "Campo", "Valor"])
+    writer.writerow(["Encabezado", "Título", "DoDTrack — Reporte de sprint"])
+    writer.writerow(["Encabezado", "Proyecto", payload["project"]["name"]])
+    writer.writerow(["Encabezado", "Sprint", payload["sprint"]["name"]])
+    writer.writerow(["Encabezado", "Exportado", exported])
     writer.writerow([])
-    writer.writerow(
-        [
-            "Historia",
-            "Estado",
-            "Puntos",
-            "Cumplimiento DoD (%)",
-            "Reaperturas",
-        ]
-    )
+    writer.writerow(["Métricas", "Indicador", "Valor"])
+    for label, key in METRIC_ROWS:
+        writer.writerow(["Métricas", label, metrics[key]])
+    writer.writerow([])
+    writer.writerow(["Historias", *STORY_HEADERS])
     for story in payload["stories"]:
         writer.writerow(
             [
-                story["title"],
-                story["status"],
-                story.get("points", ""),
+                "Historias",
+                story["title"] or "",
+                _status_label(story["status"]),
+                story.get("points", 0),
                 story.get("compliance", 0),
                 story.get("reopen_count", 0),
             ]
@@ -155,143 +205,203 @@ def render_xlsx(payload: dict) -> bytes:
     wb = Workbook()
     summary = wb.active
     summary.title = "Resumen"
-    bold = Font(bold=True)
-    summary["A1"] = "DoDTrack — Reporte de sprint"
-    summary["A1"].font = bold
-    summary["A3"] = "Proyecto"
-    summary["B3"] = payload["project"]["name"]
-    summary["A4"] = "Sprint"
-    summary["B4"] = payload["sprint"]["name"]
-    summary["A5"] = "Exportado"
-    summary["B5"] = payload["exported_at"]
-    summary["A7"] = "Métrica"
-    summary["B7"] = "Valor"
-    summary["A7"].font = bold
-    summary["B7"].font = bold
+    bold = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor="007332")
+    label_font = Font(bold=True)
+    wrap_top = Alignment(wrap_text=True, vertical="top")
     metrics = payload["metrics"]
-    rows = [
-        ("Cumplimiento DoD (%)", metrics["cumplimientoDoD"]),
-        ("Tasa de retrabajo (%)", metrics["tasaRetrabajo"]),
-        ("Historias cerradas", metrics["historiasCerradas"]),
-        ("Historias reabiertas", metrics["historiasReabiertas"]),
-        ("Historias totales", metrics["historiasTotal"]),
-        ("Tiempo verificación (ms)", metrics["tiempoVerificacionMs"]),
-    ]
-    row_idx = 8
-    for label, value in rows:
+    exported = _format_exported_at(payload["exported_at"])
+
+    summary.merge_cells("A1:B1")
+    title_cell = summary["A1"]
+    title_cell.value = "DoDTrack — Reporte de sprint"
+    title_cell.font = Font(bold=True, size=14)
+
+    meta_rows = (
+        ("Proyecto", payload["project"]["name"]),
+        ("Sprint", payload["sprint"]["name"]),
+        ("Exportado", exported),
+    )
+    row_idx = 3
+    for label, value in meta_rows:
         summary[f"A{row_idx}"] = label
+        summary[f"A{row_idx}"].font = label_font
         summary[f"B{row_idx}"] = value
+        summary[f"B{row_idx}"].alignment = wrap_top
         row_idx += 1
 
+    row_idx += 1
+    summary[f"A{row_idx}"] = "Métrica"
+    summary[f"B{row_idx}"] = "Valor"
+    for cell in (summary[f"A{row_idx}"], summary[f"B{row_idx}"]):
+        cell.font = bold
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    row_idx += 1
+    for label, key in METRIC_ROWS:
+        summary[f"A{row_idx}"] = label
+        summary[f"B{row_idx}"] = metrics[key]
+        summary[f"A{row_idx}"].alignment = wrap_top
+        row_idx += 1
+
+    _autosize_columns(summary, min_width=14, max_width=52)
+
     stories_sheet = wb.create_sheet("Historias")
-    headers = [
-        "Historia",
-        "Estado",
-        "Puntos",
-        "Cumplimiento DoD (%)",
-        "Reaperturas",
-    ]
-    for col, header in enumerate(headers, start=1):
+    for col, header in enumerate(STORY_HEADERS, start=1):
         cell = stories_sheet.cell(row=1, column=col, value=header)
         cell.font = bold
-    for idx, story in enumerate(payload["stories"], start=2):
-        stories_sheet.cell(row=idx, column=1, value=story["title"])
-        stories_sheet.cell(row=idx, column=2, value=story["status"])
-        stories_sheet.cell(row=idx, column=3, value=story.get("points", 0))
-        stories_sheet.cell(row=idx, column=4, value=story.get("compliance", 0))
-        stories_sheet.cell(row=idx, column=5, value=story.get("reopen_count", 0))
+        cell.fill = PatternFill("solid", fgColor="7FB536")
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for idx, row in enumerate(_story_table_rows(payload)[1:], start=2):
+        for col, value in enumerate(row, start=1):
+            cell = stories_sheet.cell(row=idx, column=col, value=value)
+            cell.alignment = wrap_top
+    stories_sheet.freeze_panes = "A2"
+    _autosize_columns(stories_sheet, min_width=12, max_width=64)
+    stories_sheet.column_dimensions["A"].width = max(
+        stories_sheet.column_dimensions["A"].width or 0,
+        46,
+    )
 
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
 
 
-def _register_pdf_font() -> str:
-    candidates = (
+def _register_pdf_fonts() -> str:
+    regular_paths = (
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
         Path("C:/Windows/Fonts/arial.ttf"),
     )
-    for path in candidates:
+    for path in regular_paths:
         if path.exists():
             pdfmetrics.registerFont(TTFont("DoDTrack", str(path)))
+            bold_path = path.with_name(path.name.replace(".ttf", "bd.ttf"))
+            if path.name.lower() == "arial.ttf":
+                bold_path = Path("C:/Windows/Fonts/arialbd.ttf")
+            if bold_path.exists():
+                pdfmetrics.registerFont(TTFont("DoDTrack-Bold", str(bold_path)))
+            else:
+                pdfmetrics.registerFontFamily("DoDTrack", normal="DoDTrack", bold="DoDTrack")
             return "DoDTrack"
     return "Helvetica"
 
 
-def render_pdf(payload: dict) -> bytes:
-    font = _register_pdf_font()
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, title="DoDTrack reporte")
-    styles = getSampleStyleSheet()
-    title_style = styles["Title"]
-    title_style.fontName = font
-    body_style = styles["Normal"]
-    body_style.fontName = font
+def _pdf_table_style(font: str, header_color: str) -> TableStyle:
+    return TableStyle(
+        [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(header_color)),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), f"{font}-Bold" if font == "DoDTrack" else font),
+            ("FONTNAME", (0, 1), (-1, -1), font),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#9AA68A")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f8ec")]),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("WORDWRAP", (0, 0), (-1, -1), True),
+        ]
+    )
 
+
+def _escape_pdf(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def render_pdf(payload: dict) -> bytes:
+    font = _register_pdf_fonts()
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        title="DoDTrack reporte",
+        leftMargin=1.6 * cm,
+        rightMargin=1.6 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.5 * cm,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "ReportTitle",
+        parent=styles["Title"],
+        fontName=font,
+        fontSize=16,
+        spaceAfter=10,
+    )
+    body_style = ParagraphStyle(
+        "ReportBody",
+        parent=styles["Normal"],
+        fontName=font,
+        fontSize=10,
+        leading=13,
+    )
+    cell_style = ParagraphStyle(
+        "ReportCell",
+        parent=styles["Normal"],
+        fontName=font,
+        fontSize=9,
+        leading=11,
+    )
+    usable_width = doc.width
+
+    exported = _format_exported_at(payload["exported_at"])
     elements = [
         Paragraph("DoDTrack — Reporte de sprint", title_style),
-        Spacer(1, 8),
-        Paragraph(f"<b>Proyecto:</b> {payload['project']['name']}", body_style),
-        Paragraph(f"<b>Sprint:</b> {payload['sprint']['name']}", body_style),
-        Paragraph(f"<b>Exportado:</b> {payload['exported_at']}", body_style),
+        Paragraph(f"<b>Proyecto:</b> {_escape_pdf(payload['project']['name'])}", body_style),
+        Paragraph(f"<b>Sprint:</b> {_escape_pdf(payload['sprint']['name'])}", body_style),
+        Paragraph(f"<b>Exportado:</b> {_escape_pdf(exported)}", body_style),
         Spacer(1, 12),
+        Paragraph("<b>Métricas del sprint</b>", body_style),
+        Spacer(1, 6),
     ]
 
     metrics = payload["metrics"]
-    metric_data = [
-        ["Métrica", "Valor"],
-        ["Cumplimiento DoD (%)", str(metrics["cumplimientoDoD"])],
-        ["Tasa de retrabajo (%)", str(metrics["tasaRetrabajo"])],
-        ["Historias cerradas", str(metrics["historiasCerradas"])],
-        ["Historias reabiertas", str(metrics["historiasReabiertas"])],
-        ["Historias totales", str(metrics["historiasTotal"])],
-        ["Tiempo verificación (ms)", str(metrics["tiempoVerificacionMs"])],
-    ]
-    metric_table = Table(metric_data, colWidths=[240, 120])
-    metric_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#007332")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, -1), font),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f8ec")]),
-            ]
-        )
+    metric_data = [["Métrica", "Valor"]]
+    for label, key in METRIC_ROWS:
+        metric_data.append([label, str(metrics[key])])
+    metric_table = Table(
+        metric_data,
+        colWidths=[usable_width * 0.62, usable_width * 0.38],
+        repeatRows=1,
     )
-    elements.extend([metric_table, Spacer(1, 16)])
+    metric_table.setStyle(_pdf_table_style(font, "#007332"))
+    elements.extend([metric_table, Spacer(1, 14)])
 
-    story_rows = [
-        ["Historia", "Estado", "Puntos", "DoD %", "Reap."],
-    ]
-    for story in payload["stories"]:
-        title_text = story["title"] or ""
-        if len(title_text) > 56:
-            title_text = title_text[:53] + "..."
+    story_rows = [[Paragraph(f"<b>{_escape_pdf(h)}</b>", cell_style) for h in STORY_HEADERS]]
+    for row in _story_table_rows(payload)[1:]:
+        title, status, points, compliance, reopen = row
         story_rows.append(
             [
-                title_text,
-                story["status"],
-                str(story.get("points", "")),
-                str(story.get("compliance", 0)),
-                str(story.get("reopen_count", 0)),
+                Paragraph(_escape_pdf(title), cell_style),
+                Paragraph(_escape_pdf(status), cell_style),
+                Paragraph(_escape_pdf(points), cell_style),
+                Paragraph(_escape_pdf(compliance), cell_style),
+                Paragraph(_escape_pdf(reopen), cell_style),
             ]
         )
-    stories_table = Table(story_rows, colWidths=[240, 56, 48, 48, 48], repeatRows=1)
-    stories_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7FB536")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, -1), font),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f8ec")]),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
+    width_fracs = (0.46, 0.16, 0.1, 0.14, 0.14)
+    stories_table = Table(
+        story_rows,
+        colWidths=[usable_width * frac for frac in width_fracs],
+        repeatRows=1,
     )
-    elements.append(stories_table)
+    stories_table.setStyle(_pdf_table_style(font, "#7FB536"))
+    elements.extend(
+        [
+            Paragraph("<b>Historias del sprint</b>", body_style),
+            Spacer(1, 6),
+            stories_table,
+        ]
+    )
     doc.build(elements)
     return buffer.getvalue()
 
