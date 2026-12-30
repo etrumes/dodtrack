@@ -23,6 +23,8 @@ const state = {
   projectBoard: null,
 };
 
+const APP_BUILD = "2026-12-30-segunda-entrega";
+
 const ONBOARDING_TITLE = "Onboarding y ayuda contextual";
 
 const DOD_TEMPLATE = [
@@ -158,6 +160,7 @@ function renderSession() {
     <strong>${state.user.name}</strong>
     <div>${roleLabel(state.user.role)}</div>
     <div>${state.user.email}</div>
+    <p class="hint build-badge">Versión ${APP_BUILD}</p>
   `;
   boardTitle.textContent = state.board?.title || "Proyecto";
   roleHint.textContent = `Sesión activa como ${roleLabel(state.user.role)}. ${state.board?.title || ""}`;

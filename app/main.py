@@ -711,9 +711,23 @@ def download_report_history(
     return export_report_response(payload, fmt)
 
 
+BUILD_LABEL = "2026-12-30-segunda-entrega"
+
+
+@app.get("/api/build")
+def build_info():
+    return {"label": BUILD_LABEL, "app": app.version}
+
+
 @app.get("/")
 def index():
-    return FileResponse(FRONTEND_DIR / "index.html")
+    return FileResponse(
+        FRONTEND_DIR / "index.html",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
 
 
 app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")

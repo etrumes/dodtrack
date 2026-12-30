@@ -388,6 +388,11 @@ button:disabled {
   margin-top: 0.25rem;
 }
 
+.build-badge {
+  margin: 0.35rem 0 0;
+  font-size: 0.75rem;
+}
+
 .closed-sprints-panel {
   margin-top: 0.5rem;
   padding-top: 1rem;
