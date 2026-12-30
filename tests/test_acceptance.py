@@ -365,9 +365,9 @@ def test_developer_cannot_create_sprint(client):
     assert denied.status_code == 403
 
 
-def test_project_board_shows_demo_sprints(client):
+def test_project_board_shows_curated_main_sprints(client):
     from app.seed import DEMO_PROJECT_NAME
-    from app.services import ONBOARDING_STORY_TITLE
+    from app.services import MAIN_BOARD_SPRINT_NAMES, MAIN_BOARD_STORY_TITLE
 
     developer = login(client, "dev@dodtrack.local", "dev123")
     projects = client.get("/api/projects", headers=auth_header(developer)).json()
@@ -375,11 +375,55 @@ def test_project_board_shows_demo_sprints(client):
     resp = client.get(f"/api/projects/{project_id}/board", headers=auth_header(developer))
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["onboarding_story"]["title"] == ONBOARDING_STORY_TITLE
-    assert len(body["recent_sprints"]) == 2
-    assert body["older_meta"]["total"] >= 2
-    recent_numbers = [item["sprint"]["sequence_number"] for item in body["recent_sprints"]]
-    assert recent_numbers == sorted(recent_numbers, reverse=True)
+    assert body["priority_story"]["title"] == MAIN_BOARD_STORY_TITLE
+    assert len(body["main_sprints"]) == len(MAIN_BOARD_SPRINT_NAMES)
+    names = [item["sprint"]["name"] for item in body["main_sprints"]]
+    assert names == list(MAIN_BOARD_SPRINT_NAMES)
+
+
+def test_priority_story_closes_when_mandatory_items_verified(client):
+    from app.services import MAIN_BOARD_STORY_TITLE
+
+    developer = login(client, "dev@dodtrack.local", "dev123")
+    story = _story_by_title(client, developer, MAIN_BOARD_STORY_TITLE)
+    assert story["status"] != "closed"
+    for item in story["checklist"]:
+        if item["verified"]:
+            continue
+        if item["target_type"] == "dod" and not item["mandatory"]:
+            continue
+        client.post(
+            f"/api/stories/{story['id']}/verify",
+            headers=auth_header(developer),
+            json={
+                "target_type": item["target_type"],
+                "target_id": item["target_id"],
+                "result": True,
+                "evidence": "Evidencia de prueba CA",
+            },
+        )
+    closed = client.post(
+        f"/api/stories/{story['id']}/close",
+        headers=auth_header(developer),
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "closed"
+
+
+def _story_by_title(client, token_user, title: str) -> dict:
+    projects = client.get("/api/projects", headers=auth_header(token_user)).json()
+    project_id = projects[0]["id"]
+    board = client.get(
+        f"/api/projects/{project_id}/board",
+        headers=auth_header(token_user),
+    ).json()
+    if board.get("priority_story", {}).get("title") == title:
+        return board["priority_story"]
+    for block in board.get("main_sprints", []):
+        for story in block.get("stories", []):
+            if story["title"] == title:
+                return story
+    raise AssertionError(f"Story not found: {title}")
 
 
 def test_report_history_filters_by_sprint_status(client):

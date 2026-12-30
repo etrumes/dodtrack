@@ -7,6 +7,11 @@ from fastapi import HTTPException, status
 from .db import row_to_dict, rows_to_list, use_postgres
 
 ONBOARDING_STORY_TITLE = "Onboarding y ayuda contextual"
+MAIN_BOARD_STORY_TITLE = "Plantillas Excel y PDF para auditoría"
+MAIN_BOARD_SPRINT_NAMES = (
+    "Sprint 2 · Definition of Done & quality gates",
+    "Sprint 3 · Metrics & flow efficiency",
+)
 
 ROLE_BOARDS = {
     "admin": {
@@ -314,56 +319,37 @@ def list_project_sprints_chronological(conn, project_id: str) -> list[dict]:
     )
 
 
-def project_board_bundle(
-    conn,
-    project_id: str,
-    *,
-    older_page: int = 1,
-    older_limit: int = 1,
-    older_sprint_id: str | None = None,
-) -> dict:
-    onboarding = find_onboarding_story(conn, project_id)
-    ordered = list_project_sprints_chronological(conn, project_id)
-    recent_rows = ordered[:2]
-    recent_sprints = [sprint_detail_bundle(conn, row["id"]) for row in recent_rows]
+def find_story_by_title(conn, project_id: str, title: str) -> dict | None:
+    row = conn.execute(
+        """
+        SELECT s.*
+        FROM stories s
+        JOIN sprints sp ON sp.id = s.sprint_id
+        WHERE sp.project_id = ? AND s.title = ?
+        LIMIT 1
+        """,
+        (project_id, title),
+    ).fetchone()
+    if not row:
+        return None
+    return enrich_story_row(conn, row_to_dict(row))
 
-    older_rows = ordered[2:]
-    older_total = len(older_rows)
-    older_limit = min(max(older_limit, 1), 10)
-    older_pages = max(1, math.ceil(older_total / older_limit) if older_total else 1)
-    older_page = min(max(older_page, 1), older_pages)
-    offset = (older_page - 1) * older_limit
-    page_rows = older_rows[offset : offset + older_limit]
 
-    chosen_id = older_sprint_id
-    older_detail = None
-    if page_rows:
-        valid_ids = {row["id"] for row in page_rows}
-        if not chosen_id or chosen_id not in valid_ids:
-            chosen_id = page_rows[0]["id"]
-        older_detail = sprint_detail_bundle(conn, chosen_id)
+def project_board_bundle(conn, project_id: str, **_kwargs) -> dict:
+    """Pantalla principal: historia prioritaria y dos sprints demo fijos."""
+    priority_story = find_story_by_title(conn, project_id, MAIN_BOARD_STORY_TITLE)
+    main_sprints: list[dict] = []
+    for sprint_name in MAIN_BOARD_SPRINT_NAMES:
+        sprint_row = conn.execute(
+            "SELECT id FROM sprints WHERE project_id = ? AND name = ? LIMIT 1",
+            (project_id, sprint_name),
+        ).fetchone()
+        if sprint_row:
+            main_sprints.append(sprint_detail_bundle(conn, sprint_row["id"]))
 
     return {
-        "onboarding_story": onboarding,
-        "recent_sprints": recent_sprints,
-        "older_sprints": [
-            {
-                "id": row["id"],
-                "name": row["name"],
-                "status": row["status"],
-                "sequence_number": row.get("sequence_number"),
-                "created_at": row.get("created_at"),
-            }
-            for row in page_rows
-        ],
-        "older_sprint_detail": older_detail,
-        "older_meta": {
-            "total": older_total,
-            "page": older_page,
-            "pages": older_pages,
-            "limit": older_limit,
-            "selected_id": chosen_id,
-        },
+        "priority_story": priority_story,
+        "main_sprints": main_sprints,
     }
 
 
