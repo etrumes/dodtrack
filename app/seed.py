@@ -35,8 +35,8 @@ SPRINT_TWO = (
 DEMO_USERS = [
     ("Administrador del sistema", "admin@dodtrack.local", "admin123", "admin"),
     ("María Eugenia Soler Huertas", "scrum@dodtrack.local", "scrum123", "scrum_master"),
-    ("Edwin Alonso Trujillo Mesa", "dev@dodtrack.local", "dev123", "developer"),
-    ("María Daniela Morales Gutiérrez", "po@dodtrack.local", "po123", "product_owner"),
+    ("María Daniela Morales Gutiérrez", "dev@dodtrack.local", "dev123", "developer"),
+    ("Edwin Alonso Trujillo Mesa", "po@dodtrack.local", "po123", "product_owner"),
 ]
 
 DEMO_DISPLAY_NAMES = {email: name for name, email, _password, _role in DEMO_USERS}

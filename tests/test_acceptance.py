@@ -25,6 +25,16 @@ def test_ca01_login_opens_role_board(client):
     assert body["user"]["role"] == "scrum_master"
     assert body["user"]["name"] == "María Eugenia Soler Huertas"
     assert body["board"]["title"]
+
+
+def test_demo_integrants_match_roles(client):
+    scrum = login(client, "scrum@dodtrack.local", "scrum123")
+    users = client.get("/api/users", headers=auth_header(scrum)).json()
+    by_email = {row["email"]: row for row in users}
+    assert by_email["dev@dodtrack.local"]["name"] == "María Daniela Morales Gutiérrez"
+    assert by_email["dev@dodtrack.local"]["role"] == "developer"
+    assert by_email["po@dodtrack.local"]["name"] == "Edwin Alonso Trujillo Mesa"
+    assert by_email["po@dodtrack.local"]["role"] == "product_owner"
     assert "dod" in body["board"]["actions"]
 
 
