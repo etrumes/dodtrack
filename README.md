@@ -1,5 +1,7 @@
 # DoDTrack
 
+Repositorio: **https://github.com/etrumes/dodtrack**
+
 Aplicación web académica de la **Corporación Unificada Nacional de Educación Superior (CUN)** para controlar la Definition of Done, los criterios de aceptación y las métricas por sprint.
 
 **Programa:** Ingeniería de Sistemas  
