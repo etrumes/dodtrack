@@ -72,6 +72,15 @@
             <ul id="memberList" class="plain-list"></ul>
             <div id="historyPanel" class="history-panel hidden">
               <h3>Historial</h3>
+              <div class="history-sprint-status">
+                <button type="button" id="historyClosedSprints" class="ghost">
+                  Sprints cerrados
+                </button>
+                <button type="button" id="historyOpenSprints" class="ghost">
+                  Sprints no cerrados
+                </button>
+              </div>
+              <p id="historyStatusHint" class="hint history-status-hint hidden"></p>
               <label class="history-filter history-filter-grow">
                 Buscar
                 <input
@@ -102,7 +111,6 @@
               </div>
               <div class="history-filter-actions">
                 <button type="button" id="historyApplyFilters" class="ghost">Aplicar filtros</button>
-                <button type="button" id="historyCurrentSprint" class="ghost">Sprint seleccionado</button>
                 <button type="button" id="historyClearFilters" class="ghost">Ver todos</button>
               </div>
               <div id="historyResults" class="history-results hidden">
@@ -162,18 +170,6 @@
             </div>
 
             <div id="onboardingBox" class="featured-zone"></div>
-            <div id="openSprintsBox" class="sprint-sections"></div>
-            <section id="closedSprintsPanel" class="closed-sprints-panel">
-              <h3>Sprints anteriores</h3>
-              <p class="hint">Del tercer sprint en adelante, por orden cronológico de creación.</p>
-              <div id="closedSprintTabs" class="closed-sprint-tabs"></div>
-              <div id="closedSprintPager" class="history-pager hidden">
-                <button type="button" id="closedSprintPrev" class="ghost">Anterior</button>
-                <span id="closedSprintPageLabel"></span>
-                <button type="button" id="closedSprintNext" class="ghost">Siguiente</button>
-              </div>
-              <div id="closedSprintBox" class="sprint-section"></div>
-            </section>
             <div class="actions" id="actionBar"></div>
           </section>
         </div>
@@ -203,6 +199,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=board-chrono-search" defer></script>
+    <script src="/assets/js/app.js?v=historial-sprint-estado" defer></script>
   </body>
 </html>

@@ -642,10 +642,15 @@ def project_report_history(
     date_from: str | None = Query(None, description="Fecha inicial (YYYY-MM-DD)"),
     date_to: str | None = Query(None, description="Fecha final (YYYY-MM-DD)"),
     user_q: str | None = Query(None, description="Usuario del reporte o creador del sprint"),
+    sprint_status: str | None = Query(
+        None,
+        description="Filtrar por sprint abierto (open) o cerrado (closed)",
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     user=Depends(require_roles("product_owner", "scrum_master", "admin")),
 ):
+    status_filter = sprint_status if sprint_status in ("open", "closed") else None
     with get_conn() as conn:
         get_project_or_404(conn, project_id)
         require_project_access(conn, user, project_id)
@@ -658,6 +663,7 @@ def project_report_history(
             date_from=date_from,
             date_to=date_to,
             user_q=user_q,
+            sprint_status=status_filter,
             page=page,
             limit=limit,
         )

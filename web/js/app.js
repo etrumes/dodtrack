@@ -10,11 +10,17 @@ const state = {
   selectedSprintId: "",
   historyEntries: [],
   historyMeta: { total: 0, page: 1, pages: 1, limit: 20 },
-  historyFilters: { sprint_id: "", sprint_number: "", q: "", date_from: "", date_to: "", user_q: "" },
+  historyFilters: {
+    sprint_id: "",
+    sprint_number: "",
+    q: "",
+    date_from: "",
+    date_to: "",
+    user_q: "",
+    sprint_status: "",
+  },
   historyResultsVisible: false,
   projectBoard: null,
-  olderSprintPage: 1,
-  selectedOlderSprintId: "",
 };
 
 const ONBOARDING_TITLE = "Onboarding y ayuda contextual";
@@ -42,14 +48,6 @@ const roleHint = document.getElementById("roleHint");
 const boardTitle = document.getElementById("boardTitle");
 const actionBar = document.getElementById("actionBar");
 const onboardingBox = document.getElementById("onboardingBox");
-const openSprintsBox = document.getElementById("openSprintsBox");
-const closedSprintsPanel = document.getElementById("closedSprintsPanel");
-const closedSprintTabs = document.getElementById("closedSprintTabs");
-const closedSprintBox = document.getElementById("closedSprintBox");
-const closedSprintPager = document.getElementById("closedSprintPager");
-const closedSprintPrev = document.getElementById("closedSprintPrev");
-const closedSprintNext = document.getElementById("closedSprintNext");
-const closedSprintPageLabel = document.getElementById("closedSprintPageLabel");
 const storyTemplate = document.getElementById("storyTemplate");
 const logoutBtn = document.getElementById("logoutBtn");
 const adminPanel = document.getElementById("adminPanel");
@@ -65,7 +63,9 @@ const historyList = document.getElementById("historyList");
 const historySearchQuery = document.getElementById("historySearchQuery");
 const historyResults = document.getElementById("historyResults");
 const historyApplyFilters = document.getElementById("historyApplyFilters");
-const historyCurrentSprint = document.getElementById("historyCurrentSprint");
+const historyClosedSprints = document.getElementById("historyClosedSprints");
+const historyOpenSprints = document.getElementById("historyOpenSprints");
+const historyStatusHint = document.getElementById("historyStatusHint");
 const historyClearFilters = document.getElementById("historyClearFilters");
 const historySummary = document.getElementById("historySummary");
 const historyPager = document.getElementById("historyPager");
@@ -233,7 +233,6 @@ async function loadProjects() {
   } else {
     projectMeta.textContent = "No hay proyectos visibles para este rol.";
     if (onboardingBox) onboardingBox.innerHTML = "";
-    if (openSprintsBox) openSprintsBox.innerHTML = "";
   }
 }
 
@@ -246,33 +245,45 @@ async function loadProjectDetail(projectId) {
   memberList.innerHTML = detail.members
     .map((member) => `<li>${member.name} — ${roleLabel(member.project_role)}</li>`)
     .join("");
-  state.olderSprintPage = 1;
-  state.selectedOlderSprintId = "";
+  const sprints = [...(detail.sprints || [])].sort(
+    (a, b) => (b.sequence_number || 0) - (a.sequence_number || 0),
+  );
+  const active = sprints.find((sprint) => sprint.status === "open") || sprints[0];
+  state.selectedSprintId = active?.id || "";
   await loadProjectBoard(projectId);
   resetHistoryPanel();
   refreshHistoryPanelVisibility();
 }
 
 async function loadProjectBoard(projectId) {
-  const params = new URLSearchParams();
-  params.set("older_page", String(state.olderSprintPage || 1));
-  if (state.selectedOlderSprintId) {
-    params.set("older_sprint_id", state.selectedOlderSprintId);
-  }
   try {
-    state.projectBoard = await api(`/api/projects/${projectId}/board?${params}`);
+    state.projectBoard = await api(`/api/projects/${projectId}/board`);
   } catch (_error) {
     state.projectBoard = null;
-    if (onboardingBox) onboardingBox.innerHTML = "<p class='hint'>No se pudo cargar el tablero.</p>";
-    if (openSprintsBox) openSprintsBox.innerHTML = "";
-    return;
   }
-  const meta = state.projectBoard.older_meta || {};
-  if (meta.selected_id) state.selectedOlderSprintId = meta.selected_id;
-  const firstOpen = state.projectBoard.recent_sprints?.[0]?.sprint?.id;
-  if (firstOpen) state.selectedSprintId = firstOpen;
-  renderProjectBoard();
+  renderEmptyOnboardingMain();
   renderActions();
+}
+
+function renderEmptyOnboardingMain() {
+  if (!onboardingBox) return;
+  onboardingBox.innerHTML = "";
+  const label = document.createElement("p");
+  label.className = "hint";
+  label.textContent = "Nuevo sprint — completa la historia inicial";
+  onboardingBox.appendChild(label);
+  appendStoryCard(
+    {
+      title: ONBOARDING_TITLE,
+      status: "in_progress",
+      compliance: 0,
+      reopen_count: 0,
+      work_registered: false,
+      checklist: [],
+    },
+    onboardingBox,
+    { featured: true, emptyTemplate: true },
+  );
 }
 
 async function refreshProjectBoard() {
@@ -297,12 +308,17 @@ function resetHistoryPanel() {
     date_from: "",
     date_to: "",
     user_q: "",
+    sprint_status: "",
   };
   state.historyMeta.page = 1;
   if (historySearchQuery) historySearchQuery.value = "";
+  if (historyDateFrom) historyDateFrom.value = "";
+  if (historyDateTo) historyDateTo.value = "";
+  if (historyUserFilter) historyUserFilter.value = "";
   if (historyList) historyList.innerHTML = "";
   if (historySummary) historySummary.textContent = "";
   historyResults?.classList.add("hidden");
+  updateHistoryStatusUI();
 }
 
 function refreshHistoryPanelVisibility() {
@@ -321,23 +337,29 @@ function historyQueryParams(page = state.historyMeta.page) {
   const params = new URLSearchParams();
   params.set("page", String(page));
   params.set("limit", String(state.historyMeta.limit || 20));
-  const { sprint_id, sprint_number, q, date_from, date_to, user_q } = state.historyFilters;
+  const { sprint_id, sprint_number, q, date_from, date_to, user_q, sprint_status } =
+    state.historyFilters;
   if (sprint_id) params.set("sprint_id", sprint_id);
   if (sprint_number) params.set("sprint_number", String(sprint_number));
   if (q) params.set("q", q);
   if (date_from) params.set("date_from", date_from);
   if (date_to) params.set("date_to", date_to);
   if (user_q) params.set("user_q", user_q);
+  if (sprint_status === "open" || sprint_status === "closed") {
+    params.set("sprint_status", sprint_status);
+  }
   return params.toString();
 }
 
 function applyHistoryFiltersFromForm(resetPage = true) {
   const parsed = parseHistorySearchInput(historySearchQuery?.value);
+  const sprintStatus = state.historyFilters.sprint_status || "";
   state.historyFilters = {
     ...parsed,
     date_from: historyDateFrom?.value || "",
     date_to: historyDateTo?.value || "",
     user_q: historyUserFilter?.value?.trim() || "",
+    sprint_status: sprintStatus,
   };
   if (resetPage) state.historyMeta.page = 1;
   state.historyResultsVisible = true;
@@ -351,6 +373,7 @@ function clearHistoryFilters() {
     date_from: "",
     date_to: "",
     user_q: "",
+    sprint_status: "",
   };
   state.historyMeta.page = 1;
   if (historySearchQuery) historySearchQuery.value = "";
@@ -358,26 +381,44 @@ function clearHistoryFilters() {
   if (historyDateTo) historyDateTo.value = "";
   if (historyUserFilter) historyUserFilter.value = "";
   state.historyResultsVisible = true;
+  updateHistoryStatusUI();
 }
 
-function filterHistoryBySelectedSprint() {
-  const sprint = state.projectDetail?.sprints?.find((item) => item.id === state.selectedSprintId);
-  if (!sprint) return;
-  state.historyFilters = {
-    sprint_id: sprint.id,
-    sprint_number: sprint.sequence_number ? String(sprint.sequence_number) : "",
-    q: "",
-    date_from: "",
-    date_to: "",
-    user_q: "",
-  };
-  state.historyMeta.page = 1;
-  if (historySearchQuery) {
-    historySearchQuery.value = sprint.sequence_number
-      ? String(sprint.sequence_number)
-      : sprint.name;
+function updateHistoryStatusUI() {
+  const status = state.historyFilters.sprint_status;
+  historyClosedSprints?.classList.toggle("active", status === "closed");
+  historyOpenSprints?.classList.toggle("active", status === "open");
+  if (!historyStatusHint) return;
+  if (status === "closed") {
+    historyStatusHint.textContent = "Mostrando historial de sprints cerrados.";
+    historyStatusHint.classList.remove("hidden");
+  } else if (status === "open") {
+    historyStatusHint.textContent = "Mostrando historial de sprints no cerrados.";
+    historyStatusHint.classList.remove("hidden");
+  } else {
+    historyStatusHint.textContent = "";
+    historyStatusHint.classList.add("hidden");
   }
+}
+
+async function filterHistoryBySprintStatus(status) {
+  if (status !== "open" && status !== "closed") return;
+  state.historyFilters = {
+    sprint_id: "",
+    sprint_number: "",
+    q: "",
+    date_from: historyDateFrom?.value || "",
+    date_to: historyDateTo?.value || "",
+    user_q: historyUserFilter?.value?.trim() || "",
+    sprint_status: status,
+  };
+  const parsed = parseHistorySearchInput(historySearchQuery?.value);
+  state.historyFilters.sprint_number = parsed.sprint_number;
+  state.historyFilters.q = parsed.q;
+  state.historyMeta.page = 1;
   state.historyResultsVisible = true;
+  updateHistoryStatusUI();
+  await loadReportHistory(state.selectedProjectId, 1);
 }
 
 function renderHistoryList() {
@@ -387,6 +428,7 @@ function renderHistoryList() {
     return;
   }
   historyResults?.classList.remove("hidden");
+  updateHistoryStatusUI();
   const entries = state.historyEntries || [];
   const { total, page, pages } = state.historyMeta;
   if (historySummary) {
@@ -475,10 +517,8 @@ function bindHistoryControls() {
     clearHistoryFilters();
     await loadReportHistory(state.selectedProjectId, 1);
   });
-  historyCurrentSprint?.addEventListener("click", async () => {
-    filterHistoryBySelectedSprint();
-    await loadReportHistory(state.selectedProjectId, 1);
-  });
+  historyClosedSprints?.addEventListener("click", () => filterHistoryBySprintStatus("closed"));
+  historyOpenSprints?.addEventListener("click", () => filterHistoryBySprintStatus("open"));
   historyPrevPage?.addEventListener("click", async () => {
     if (state.historyMeta.page <= 1) return;
     await loadReportHistory(state.selectedProjectId, state.historyMeta.page - 1);
@@ -486,126 +526,6 @@ function bindHistoryControls() {
   historyNextPage?.addEventListener("click", async () => {
     if (state.historyMeta.page >= state.historyMeta.pages) return;
     await loadReportHistory(state.selectedProjectId, state.historyMeta.page + 1);
-  });
-}
-
-function renderProjectBoard() {
-  const board = state.projectBoard;
-  if (!board) return;
-
-  if (onboardingBox) {
-    onboardingBox.innerHTML = "";
-    if (board.onboarding_story) {
-      const label = document.createElement("p");
-      label.className = "hint";
-      label.textContent = "Historia destacada";
-      onboardingBox.appendChild(label);
-      appendStoryCard(board.onboarding_story, onboardingBox, { featured: true });
-    }
-  }
-
-  if (openSprintsBox) {
-    openSprintsBox.innerHTML = "";
-    const recentSprints = board.recent_sprints || [];
-    if (!recentSprints.length && !board.onboarding_story) {
-      openSprintsBox.innerHTML = "<p class='hint'>Crea un sprint para empezar.</p>";
-    } else {
-      recentSprints.forEach((detail) => renderSprintSection(detail, openSprintsBox));
-    }
-  }
-
-  const olderMeta = board.older_meta || {};
-  const olderTotal = olderMeta.total ?? 0;
-  closedSprintsPanel?.classList.toggle("hidden", olderTotal === 0);
-  if (olderTotal > 0) {
-    renderOlderSprintChrome(board);
-    if (closedSprintBox && board.older_sprint_detail) {
-      closedSprintBox.innerHTML = "";
-      renderSprintSection(board.older_sprint_detail, closedSprintBox, { older: true });
-    }
-  } else if (closedSprintBox) {
-    closedSprintBox.innerHTML = "";
-  }
-}
-
-function renderSprintSection(detail, container, options = {}) {
-  const wrap = document.createElement("section");
-  wrap.className = "sprint-section";
-  const head = document.createElement("div");
-  head.className = "sprint-section-head";
-  const title = document.createElement("h3");
-  title.textContent = detail.sprint.name;
-  head.appendChild(title);
-  head.appendChild(renderMetricsRow(detail.metrics));
-  wrap.appendChild(head);
-  const list = document.createElement("div");
-  list.className = "stories";
-  const stories = (detail.stories || []).filter(
-    (story) => options.featured || story.title !== ONBOARDING_TITLE,
-  );
-  if (!stories.length) {
-    list.innerHTML = "<p class='hint'>No hay historias en este sprint.</p>";
-  } else {
-    stories.forEach((story) => appendStoryCard(story, list));
-  }
-  wrap.appendChild(list);
-  container.appendChild(wrap);
-}
-
-function renderMetricsRow(metrics) {
-  const grid = document.createElement("div");
-  grid.className = "metrics-grid metrics-grid-compact";
-  grid.innerHTML = `
-    <div class="metric-card"><span>DoD</span><strong>${metrics.cumplimientoDoD}%</strong></div>
-    <div class="metric-card"><span>Retrabajo</span><strong>${metrics.tasaRetrabajo}%</strong></div>
-    <div class="metric-card"><span>Cerradas</span><strong>${metrics.historiasCerradas}</strong></div>
-  `;
-  return grid;
-}
-
-function renderOlderSprintChrome(board) {
-  const meta = board.older_meta || {};
-  const tabs = board.older_sprints || [];
-  if (closedSprintTabs) {
-    closedSprintTabs.innerHTML = "";
-    tabs.forEach((sprint) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `ghost${sprint.id === meta.selected_id ? " active" : ""}`;
-      const seq = sprint.sequence_number != null ? `#${sprint.sequence_number}` : "";
-      btn.textContent = `${seq} ${sprint.name}`.trim();
-      btn.addEventListener("click", async () => {
-        state.selectedOlderSprintId = sprint.id;
-        await loadProjectBoard(state.selectedProjectId);
-      });
-      closedSprintTabs.appendChild(btn);
-    });
-  }
-  const pages = meta.pages ?? 1;
-  const page = meta.page ?? 1;
-  closedSprintPager?.classList.toggle("hidden", pages <= 1);
-  if (closedSprintPageLabel) {
-    closedSprintPageLabel.textContent = `Página ${page} / ${pages}`;
-  }
-  if (closedSprintPrev) closedSprintPrev.disabled = page <= 1;
-  if (closedSprintNext) closedSprintNext.disabled = page >= pages;
-}
-
-function bindClosedSprintControls() {
-  if (closedSprintsPanel?.dataset.bound) return;
-  if (closedSprintsPanel) closedSprintsPanel.dataset.bound = "1";
-  closedSprintPrev?.addEventListener("click", async () => {
-    if (state.olderSprintPage <= 1) return;
-    state.olderSprintPage -= 1;
-    state.selectedOlderSprintId = "";
-    await loadProjectBoard(state.selectedProjectId);
-  });
-  closedSprintNext?.addEventListener("click", async () => {
-    const pages = state.projectBoard?.older_meta?.pages ?? 1;
-    if (state.olderSprintPage >= pages) return;
-    state.olderSprintPage += 1;
-    state.selectedOlderSprintId = "";
-    await loadProjectBoard(state.selectedProjectId);
   });
 }
 
@@ -654,8 +574,7 @@ async function archiveReport(sprintId, format = "json") {
     await api(`/api/sprints/${sprintId}/report/archive?format=${encodeURIComponent(format)}`, {
       method: "POST",
     });
-    filterHistoryBySelectedSprint();
-    await loadReportHistory(state.selectedProjectId);
+    if (hasAction("history")) await filterHistoryBySprintStatus("open");
     window.alert("Reporte guardado en el historial del proyecto.");
   } catch (_error) {
     window.alert("No se pudo guardar el reporte en el historial.");
@@ -710,9 +629,8 @@ async function exportReport(sprintId, format = "json") {
     response,
     `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`,
   );
-  if (ok) {
-    filterHistoryBySelectedSprint();
-    await loadReportHistory(state.selectedProjectId);
+  if (ok && hasAction("history")) {
+    await filterHistoryBySprintStatus("open");
   }
 }
 
@@ -723,7 +641,7 @@ function canVerify() {
 function appendStoryCard(story, container, options = {}) {
   const node = storyTemplate.content.firstElementChild.cloneNode(true);
   if (options.featured) node.classList.add("story-featured");
-    node.querySelector(".story-title").textContent = story.title;
+  node.querySelector(".story-title").textContent = story.title;
     node.querySelector(".story-status").textContent =
       story.status === "closed" ? "Cerrada" : "En curso";
     node.querySelector(".badge.compliance").textContent = `${story.compliance}% DoD`;
@@ -736,8 +654,17 @@ function appendStoryCard(story, container, options = {}) {
       node.querySelector(".story-badges").appendChild(reg);
     }
 
-    const checks = node.querySelector(".checks");
-    (story.checklist || []).forEach((item) => {
+  if (options.emptyTemplate) {
+    node.querySelector(".checks").innerHTML =
+      "<p class='hint'>Sin criterios ni evidencias aún. Los sprints anteriores se consultan en el historial lateral.</p>";
+    node.querySelector(".story-actions").innerHTML =
+      "<p class='hint'>Listo para definir como en un sprint nuevo.</p>";
+    container.appendChild(node);
+    return;
+  }
+
+  const checks = node.querySelector(".checks");
+  (story.checklist || []).forEach((item) => {
       const row = document.createElement("div");
       row.className = `check-row ${item.verified ? "done" : ""}`;
       const labelPrefix = item.target_type === "dod" ? "DoD" : "Aceptación";
@@ -946,5 +873,4 @@ logoutBtn.addEventListener("click", async () => {
   showLogin();
 });
 
-bindClosedSprintControls();
 bootstrap();

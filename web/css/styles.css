@@ -410,6 +410,23 @@ button:disabled {
   padding: 0.35rem 0.5rem;
 }
 
+.history-sprint-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.5rem;
+}
+
+.history-sprint-status button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.history-status-hint {
+  margin: 0 0 0.45rem;
+}
+
 .history-filters-secondary {
   display: flex;
   flex-wrap: wrap;

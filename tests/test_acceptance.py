@@ -365,7 +365,7 @@ def test_developer_cannot_create_sprint(client):
     assert denied.status_code == 403
 
 
-def test_project_board_highlights_onboarding_and_open_sprints(client):
+def test_project_board_empty_main_template(client):
     from app.seed import DEMO_PROJECT_NAME
     from app.services import ONBOARDING_STORY_TITLE
 
@@ -375,11 +375,31 @@ def test_project_board_highlights_onboarding_and_open_sprints(client):
     resp = client.get(f"/api/projects/{project_id}/board", headers=auth_header(developer))
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["onboarding_story"]["title"] == ONBOARDING_STORY_TITLE
-    assert len(body["recent_sprints"]) == 2
-    assert body["older_meta"]["total"] >= 2
-    recent_numbers = [item["sprint"]["sequence_number"] for item in body["recent_sprints"]]
-    assert recent_numbers == sorted(recent_numbers, reverse=True)
+    assert body["main_empty"] is True
+    assert body["onboarding_title"] == ONBOARDING_STORY_TITLE
+    assert body["onboarding_story"] is None
+    assert body["recent_sprints"] == []
+    assert body["older_meta"]["total"] == 0
+
+
+def test_report_history_filters_by_sprint_status(client):
+    from app.seed import DEMO_PROJECT_NAME
+
+    po = login(client, "po@dodtrack.local", "po123")
+    projects = client.get("/api/projects", headers=auth_header(po)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
+    closed = client.get(
+        f"/api/projects/{project_id}/report-history?limit=50&sprint_status=closed",
+        headers=auth_header(po),
+    ).json()
+    opened = client.get(
+        f"/api/projects/{project_id}/report-history?limit=50&sprint_status=open",
+        headers=auth_header(po),
+    ).json()
+    for entry in closed["entries"]:
+        assert entry.get("sprint_status") == "closed"
+    for entry in opened["entries"]:
+        assert entry.get("sprint_status") == "open"
 
 
 def test_register_work_archives_history_entry(client):

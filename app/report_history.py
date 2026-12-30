@@ -22,6 +22,7 @@ def _history_row_dict(row: dict) -> dict:
         "source": row["source"],
         "created_at": row["created_at"],
         "user_name": row["user_name"],
+        "sprint_status": row.get("sprint_status"),
     }
 
 
@@ -98,6 +99,7 @@ def list_report_history(
     date_from: str | None = None,
     date_to: str | None = None,
     user_q: str | None = None,
+    sprint_status: str | None = None,
     page: int = 1,
     limit: int = 20,
 ) -> dict:
@@ -134,6 +136,9 @@ def list_report_history(
         user_term = f"%{user_q.strip()}%"
         where.append("(u.name LIKE ? OR creator.name LIKE ?)")
         params.extend([user_term, user_term])
+    if sprint_status in ("open", "closed"):
+        where.append("sp.status = ?")
+        params.append(sprint_status)
 
     where_sql = " AND ".join(where)
     total_row = conn.execute(
@@ -169,7 +174,8 @@ def list_report_history(
                 h.tasa_retrabajo,
                 h.source,
                 h.created_at,
-                u.name AS user_name
+                u.name AS user_name,
+                sp.status AS sprint_status
             FROM report_history h
             JOIN users u ON u.id = h.user_id
             LEFT JOIN sprints sp ON sp.id = h.sprint_id
