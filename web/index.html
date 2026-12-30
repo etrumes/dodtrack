@@ -79,6 +79,12 @@
               <p class="hint">
                 Copias guardadas al descargar o al pulsar <strong>Guardar en historial</strong>.
               </p>
+              <label class="history-filter">
+                Filtrar por sprint
+                <select id="historySprintFilter" aria-label="Filtrar historial por sprint">
+                  <option value="">Todos los sprints</option>
+                </select>
+              </label>
               <ul id="historyList" class="plain-list history-list"></ul>
             </div>
           </aside>
@@ -163,6 +169,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=history-panel" defer></script>
+    <script src="/assets/js/app.js?v=history-sprint-filter" defer></script>
   </body>
 </html>

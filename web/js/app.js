@@ -8,6 +8,8 @@ const state = {
   sprintDetail: null,
   selectedProjectId: "",
   selectedSprintId: "",
+  historyEntries: [],
+  historyFilterSprintId: "",
 };
 
 const DOD_TEMPLATE = [
@@ -50,6 +52,7 @@ const dodForm = document.getElementById("dodForm");
 const dodEditor = document.getElementById("dodEditor");
 const historyPanel = document.getElementById("historyPanel");
 const historyList = document.getElementById("historyList");
+const historySprintFilter = document.getElementById("historySprintFilter");
 
 async function api(path, options = {}) {
   const headers = {
@@ -237,11 +240,17 @@ async function loadProjectDetail(projectId) {
   sprintList.querySelectorAll("li").forEach((item) => {
     item.addEventListener("click", async () => {
       state.selectedSprintId = item.dataset.sprintId;
+      if (historySprintFilter) {
+        historySprintFilter.value = state.selectedSprintId;
+        state.historyFilterSprintId = state.selectedSprintId;
+        renderHistoryList();
+      }
       await loadSprintDetail(state.selectedSprintId);
       sprintList.querySelectorAll("li").forEach((node) => node.classList.remove("active"));
       item.classList.add("active");
     });
   });
+  populateHistorySprintFilter(detail.sprints);
   const firstSprint = detail.sprints[0];
   if (firstSprint) {
     state.selectedSprintId = firstSprint.id;
@@ -264,23 +273,43 @@ function formatHistoryDate(value) {
   return date.toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 }
 
-async function loadReportHistory(projectId) {
-  const canHistory = hasAction("history");
-  historyPanel?.classList.toggle("hidden", !canHistory);
-  if (!canHistory || !projectId) {
-    if (historyList) historyList.innerHTML = "";
+function populateHistorySprintFilter(sprints) {
+  if (!historySprintFilter) return;
+  const current = state.historyFilterSprintId;
+  historySprintFilter.innerHTML =
+    `<option value="">Todos los sprints</option>` +
+    (sprints || [])
+      .map(
+        (sprint) =>
+          `<option value="${sprint.id}"${sprint.id === current ? " selected" : ""}>${sprint.name}</option>`,
+      )
+      .join("");
+  if (!historySprintFilter.dataset.bound) {
+    historySprintFilter.dataset.bound = "1";
+    historySprintFilter.addEventListener("change", () => {
+      state.historyFilterSprintId = historySprintFilter.value;
+      renderHistoryList();
+    });
+  }
+}
+
+function renderHistoryList() {
+  if (!historyList) return;
+  const filterId = state.historyFilterSprintId;
+  const entries = (state.historyEntries || []).filter(
+    (entry) => !filterId || entry.sprint_id === filterId,
+  );
+  if (!state.historyEntries.length) {
+    historyList.innerHTML = "<li class='hint'>Aún no hay reportes guardados.</li>";
     return;
   }
-  try {
-    const data = await api(`/api/projects/${projectId}/report-history`);
-    const entries = data.entries || [];
-    if (!entries.length) {
-      historyList.innerHTML = "<li class='hint'>Aún no hay reportes guardados.</li>";
-      return;
-    }
-    historyList.innerHTML = entries
-      .map(
-        (entry) => `
+  if (!entries.length) {
+    historyList.innerHTML = "<li class='hint'>No hay reportes para este sprint.</li>";
+    return;
+  }
+  historyList.innerHTML = entries
+    .map(
+      (entry) => `
         <li>
           <strong>${entry.sprint_name}</strong>
           <span>DoD ${entry.cumplimientoDoD}% · Retrabajo ${entry.tasaRetrabajo}%</span>
@@ -289,14 +318,29 @@ async function loadReportHistory(projectId) {
             Volver a descargar
           </button>
         </li>`,
-      )
-      .join("");
-    historyList.querySelectorAll("button[data-history-id]").forEach((button) => {
-      button.addEventListener("click", () =>
-        downloadHistoryEntry(button.dataset.historyId, button.dataset.format),
-      );
-    });
+    )
+    .join("");
+  historyList.querySelectorAll("button[data-history-id]").forEach((button) => {
+    button.addEventListener("click", () =>
+      downloadHistoryEntry(button.dataset.historyId, button.dataset.format),
+    );
+  });
+}
+
+async function loadReportHistory(projectId) {
+  const canHistory = hasAction("history");
+  historyPanel?.classList.toggle("hidden", !canHistory);
+  if (!canHistory || !projectId) {
+    state.historyEntries = [];
+    if (historyList) historyList.innerHTML = "";
+    return;
+  }
+  try {
+    const data = await api(`/api/projects/${projectId}/report-history`);
+    state.historyEntries = data.entries || [];
+    renderHistoryList();
   } catch (_error) {
+    state.historyEntries = [];
     historyList.innerHTML = "<li class='hint'>No se pudo cargar el historial.</li>";
   }
 }

@@ -312,6 +312,23 @@ button:disabled {
   border-top: 1px solid var(--line);
 }
 
+.history-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.9rem;
+}
+
+.history-filter select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+
 .history-list li {
   display: flex;
   flex-direction: column;
