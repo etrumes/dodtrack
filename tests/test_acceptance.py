@@ -23,6 +23,7 @@ def test_ca01_login_opens_role_board(client):
     assert me.status_code == 200
     body = me.json()
     assert body["user"]["role"] == "scrum_master"
+    assert body["user"]["name"] == "María Eugenia Soler Huertas"
     assert body["board"]["title"]
     assert "dod" in body["board"]["actions"]
 

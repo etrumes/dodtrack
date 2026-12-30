@@ -31,6 +31,16 @@ SPRINT_TWO = (
     "Medir tiempo de verificación",
 )
 
+# Cuentas demo: docente como Scrum Master; integrantes como desarrollador y PO.
+DEMO_USERS = [
+    ("Administrador del sistema", "admin@dodtrack.local", "admin123", "admin"),
+    ("María Eugenia Soler Huertas", "scrum@dodtrack.local", "scrum123", "scrum_master"),
+    ("Edwin Alonso Trujillo Mesa", "dev@dodtrack.local", "dev123", "developer"),
+    ("María Daniela Morales Gutiérrez", "po@dodtrack.local", "po123", "product_owner"),
+]
+
+DEMO_DISPLAY_NAMES = {email: name for name, email, _password, _role in DEMO_USERS}
+
 
 def _insert_stories(conn, sprint_id: str, titles):
     for title in titles:
@@ -51,21 +61,27 @@ def _insert_stories(conn, sprint_id: str, titles):
         )
 
 
+def sync_demo_user_names():
+    """Actualiza nombres en bases ya sembradas (p. ej. PostgreSQL en Render)."""
+    with get_conn() as conn:
+        for email, name in DEMO_DISPLAY_NAMES.items():
+            conn.execute(
+                "UPDATE users SET name = ? WHERE email = ?",
+                (name, email),
+            )
+        conn.commit()
+
+
 def seed_demo_data():
     init_db()
+    sync_demo_user_names()
     with get_conn() as conn:
         count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
         if count:
             return
 
-        users = [
-            ("Administrador", "admin@dodtrack.local", "admin123", "admin"),
-            ("Sofía Scrum", "scrum@dodtrack.local", "scrum123", "scrum_master"),
-            ("Diego Dev", "dev@dodtrack.local", "dev123", "developer"),
-            ("Paula PO", "po@dodtrack.local", "po123", "product_owner"),
-        ]
         user_ids = {}
-        for name, email, password, role in users:
+        for name, email, password, role in DEMO_USERS:
             uid = new_id()
             user_ids[email] = uid
             conn.execute(

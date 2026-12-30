@@ -42,12 +42,12 @@ Abre [http://127.0.0.1:8787](http://127.0.0.1:8787).
 
 ## Cuentas demo
 
-| Rol | Correo | Contraseña |
-|---|---|---|
-| Scrum Master | `scrum@dodtrack.local` | `scrum123` |
-| Desarrollador | `dev@dodtrack.local` | `dev123` |
-| Product Owner | `po@dodtrack.local` | `po123` |
-| Administrador | `admin@dodtrack.local` | `admin123` |
+| Rol | Nombre | Correo | Contraseña |
+|---|---|---|---|
+| Scrum Master (docente) | María Eugenia Soler Huertas | `scrum@dodtrack.local` | `scrum123` |
+| Desarrollador | Edwin Alonso Trujillo Mesa | `dev@dodtrack.local` | `dev123` |
+| Product Owner | María Daniela Morales Gutiérrez | `po@dodtrack.local` | `po123` |
+| Administrador | Administrador del sistema | `admin@dodtrack.local` | `admin123` |
 
 ## Pruebas
 
