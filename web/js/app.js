@@ -12,7 +12,12 @@ const state = {
   historyMeta: { total: 0, page: 1, pages: 1, limit: 20 },
   historyFilters: { sprint_id: "", sprint_number: "", q: "" },
   historyResultsVisible: false,
+  projectBoard: null,
+  closedSprintPage: 1,
+  selectedClosedSprintId: "",
 };
+
+const ONBOARDING_TITLE = "Onboarding y ayuda contextual";
 
 const DOD_TEMPLATE = [
   ["La historia cumple sus criterios de aceptación", "Adecuación funcional", true],
@@ -33,14 +38,18 @@ const sessionBox = document.getElementById("sessionBox");
 const projectSelect = document.getElementById("projectSelect");
 const projectMeta = document.getElementById("projectMeta");
 const memberList = document.getElementById("memberList");
-const sprintSelect = document.getElementById("sprintSelect");
-const sprintPickerWrap = document.getElementById("sprintPickerWrap");
 const roleHint = document.getElementById("roleHint");
 const boardTitle = document.getElementById("boardTitle");
-const metricsBox = document.getElementById("metricsBox");
 const actionBar = document.getElementById("actionBar");
-const exportHint = document.getElementById("exportHint");
-const storiesBox = document.getElementById("storiesBox");
+const onboardingBox = document.getElementById("onboardingBox");
+const openSprintsBox = document.getElementById("openSprintsBox");
+const closedSprintsPanel = document.getElementById("closedSprintsPanel");
+const closedSprintTabs = document.getElementById("closedSprintTabs");
+const closedSprintBox = document.getElementById("closedSprintBox");
+const closedSprintPager = document.getElementById("closedSprintPager");
+const closedSprintPrev = document.getElementById("closedSprintPrev");
+const closedSprintNext = document.getElementById("closedSprintNext");
+const closedSprintPageLabel = document.getElementById("closedSprintPageLabel");
 const storyTemplate = document.getElementById("storyTemplate");
 const logoutBtn = document.getElementById("logoutBtn");
 const adminPanel = document.getElementById("adminPanel");
@@ -220,8 +229,8 @@ async function loadProjects() {
     await loadProjectDetail(state.selectedProjectId);
   } else {
     projectMeta.textContent = "No hay proyectos visibles para este rol.";
-    storiesBox.innerHTML = "";
-    metricsBox.innerHTML = "";
+    if (onboardingBox) onboardingBox.innerHTML = "";
+    if (openSprintsBox) openSprintsBox.innerHTML = "";
   }
 }
 
@@ -234,38 +243,37 @@ async function loadProjectDetail(projectId) {
   memberList.innerHTML = detail.members
     .map((member) => `<li>${member.name} — ${roleLabel(member.project_role)}</li>`)
     .join("");
-  renderSprintPicker(detail.sprints || []);
-  const keepSprint = detail.sprints?.some((sprint) => sprint.id === state.selectedSprintId);
-  const firstSprint = detail.sprints?.[0];
-  if (firstSprint) {
-    if (!keepSprint) state.selectedSprintId = firstSprint.id;
-    if (sprintSelect) sprintSelect.value = state.selectedSprintId;
-    await loadSprintDetail(state.selectedSprintId);
-  } else {
-    state.selectedSprintId = "";
-    if (sprintSelect) sprintSelect.innerHTML = "";
-    sprintPickerWrap?.classList.add("hidden");
-    metricsBox.innerHTML = "";
-    storiesBox.innerHTML = "<p class='hint'>Crea un sprint para empezar.</p>";
-    renderActions();
-  }
+  state.closedSprintPage = 1;
+  state.selectedClosedSprintId = "";
+  await loadProjectBoard(projectId);
   resetHistoryPanel();
   refreshHistoryPanelVisibility();
 }
 
-function renderSprintPicker(sprints) {
-  if (!sprintSelect) return;
-  sprintPickerWrap?.classList.toggle("hidden", !sprints.length);
-  sprintSelect.innerHTML = sprints
-    .map((sprint) => `<option value="${sprint.id}">${sprint.name}</option>`)
-    .join("");
-  if (!sprintSelect.dataset.bound) {
-    sprintSelect.dataset.bound = "1";
-    sprintSelect.addEventListener("change", async () => {
-      state.selectedSprintId = sprintSelect.value;
-      if (state.selectedSprintId) await loadSprintDetail(state.selectedSprintId);
-    });
+async function loadProjectBoard(projectId) {
+  const params = new URLSearchParams();
+  params.set("closed_page", String(state.closedSprintPage || 1));
+  if (state.selectedClosedSprintId) {
+    params.set("closed_sprint_id", state.selectedClosedSprintId);
   }
+  try {
+    state.projectBoard = await api(`/api/projects/${projectId}/board?${params}`);
+  } catch (_error) {
+    state.projectBoard = null;
+    if (onboardingBox) onboardingBox.innerHTML = "<p class='hint'>No se pudo cargar el tablero.</p>";
+    if (openSprintsBox) openSprintsBox.innerHTML = "";
+    return;
+  }
+  const meta = state.projectBoard.closed_meta || {};
+  if (meta.selected_id) state.selectedClosedSprintId = meta.selected_id;
+  const firstOpen = state.projectBoard.open_sprints?.[0]?.sprint?.id;
+  if (firstOpen) state.selectedSprintId = firstOpen;
+  renderProjectBoard();
+  renderActions();
+}
+
+async function refreshProjectBoard() {
+  if (state.selectedProjectId) await loadProjectBoard(state.selectedProjectId);
 }
 
 function parseHistorySearchInput(raw) {
@@ -449,68 +457,133 @@ function bindHistoryControls() {
   });
 }
 
-async function loadSprintDetail(sprintId) {
-  const detail = await api(`/api/sprints/${sprintId}`);
-  state.sprintDetail = detail;
-  if (sprintSelect && sprintSelect.value !== sprintId) {
-    sprintSelect.value = sprintId;
+function renderProjectBoard() {
+  const board = state.projectBoard;
+  if (!board) return;
+
+  if (onboardingBox) {
+    onboardingBox.innerHTML = "";
+    if (board.onboarding_story) {
+      const label = document.createElement("p");
+      label.className = "hint";
+      label.textContent = "Historia destacada";
+      onboardingBox.appendChild(label);
+      appendStoryCard(board.onboarding_story, onboardingBox, { featured: true });
+    }
   }
-  renderMetrics(detail.metrics);
-  renderActions();
-  renderStories(detail.stories);
+
+  if (openSprintsBox) {
+    openSprintsBox.innerHTML = "";
+    const openSprints = board.open_sprints || [];
+    if (!openSprints.length && !board.onboarding_story) {
+      openSprintsBox.innerHTML = "<p class='hint'>Crea un sprint para empezar.</p>";
+    } else {
+      openSprints.forEach((detail) => renderSprintSection(detail, openSprintsBox));
+    }
+  }
+
+  const closedMeta = board.closed_meta || {};
+  const closedTotal = closedMeta.total ?? 0;
+  closedSprintsPanel?.classList.toggle("hidden", closedTotal === 0);
+  if (closedTotal > 0) {
+    renderClosedSprintChrome(board);
+    if (closedSprintBox && board.closed_sprint_detail) {
+      closedSprintBox.innerHTML = "";
+      renderSprintSection(board.closed_sprint_detail, closedSprintBox, { closed: true });
+    }
+  } else if (closedSprintBox) {
+    closedSprintBox.innerHTML = "";
+  }
 }
 
-function renderMetrics(metrics) {
-  metricsBox.innerHTML = `
-    <div class="metric-card"><span>Cumplimiento DoD</span><strong>${metrics.cumplimientoDoD}%</strong></div>
-    <div class="metric-card"><span>Tasa de retrabajo</span><strong>${metrics.tasaRetrabajo}%</strong></div>
-    <div class="metric-card"><span>Historias cerradas</span><strong>${metrics.historiasCerradas}</strong></div>
-    <div class="metric-card"><span>Verificación (ms)</span><strong>${metrics.tiempoVerificacionMs}</strong></div>
+function renderSprintSection(detail, container, options = {}) {
+  const wrap = document.createElement("section");
+  wrap.className = "sprint-section";
+  const head = document.createElement("div");
+  head.className = "sprint-section-head";
+  const title = document.createElement("h3");
+  title.textContent = detail.sprint.name;
+  head.appendChild(title);
+  head.appendChild(renderMetricsRow(detail.metrics));
+  wrap.appendChild(head);
+  const list = document.createElement("div");
+  list.className = "stories";
+  const stories = (detail.stories || []).filter(
+    (story) => options.featured || story.title !== ONBOARDING_TITLE,
+  );
+  if (!stories.length) {
+    list.innerHTML = "<p class='hint'>No hay historias en este sprint.</p>";
+  } else {
+    stories.forEach((story) => appendStoryCard(story, list));
+  }
+  wrap.appendChild(list);
+  container.appendChild(wrap);
+}
+
+function renderMetricsRow(metrics) {
+  const grid = document.createElement("div");
+  grid.className = "metrics-grid metrics-grid-compact";
+  grid.innerHTML = `
+    <div class="metric-card"><span>DoD</span><strong>${metrics.cumplimientoDoD}%</strong></div>
+    <div class="metric-card"><span>Retrabajo</span><strong>${metrics.tasaRetrabajo}%</strong></div>
+    <div class="metric-card"><span>Cerradas</span><strong>${metrics.historiasCerradas}</strong></div>
   `;
+  return grid;
+}
+
+function renderClosedSprintChrome(board) {
+  const meta = board.closed_meta || {};
+  const tabs = board.closed_sprints || [];
+  if (closedSprintTabs) {
+    closedSprintTabs.innerHTML = "";
+    tabs.forEach((sprint) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `ghost${sprint.id === meta.selected_id ? " active" : ""}`;
+      const seq = sprint.sequence_number != null ? `#${sprint.sequence_number}` : "";
+      btn.textContent = `${seq} ${sprint.name}`.trim();
+      btn.addEventListener("click", async () => {
+        state.selectedClosedSprintId = sprint.id;
+        await loadProjectBoard(state.selectedProjectId);
+      });
+      closedSprintTabs.appendChild(btn);
+    });
+  }
+  const pages = meta.pages ?? 1;
+  const page = meta.page ?? 1;
+  closedSprintPager?.classList.toggle("hidden", pages <= 1);
+  if (closedSprintPageLabel) closedSprintPageLabel.textContent = `Página ${page} / ${pages}`;
+  if (closedSprintPrev) closedSprintPrev.disabled = page <= 1;
+  if (closedSprintNext) closedSprintNext.disabled = page >= pages;
+}
+
+function bindClosedSprintControls() {
+  if (closedSprintsPanel?.dataset.bound) return;
+  if (closedSprintsPanel) closedSprintsPanel.dataset.bound = "1";
+  closedSprintPrev?.addEventListener("click", async () => {
+    if (state.closedSprintPage <= 1) return;
+    state.closedSprintPage -= 1;
+    state.selectedClosedSprintId = "";
+    await loadProjectBoard(state.selectedProjectId);
+  });
+  closedSprintNext?.addEventListener("click", async () => {
+    const pages = state.projectBoard?.closed_meta?.pages ?? 1;
+    if (state.closedSprintPage >= pages) return;
+    state.closedSprintPage += 1;
+    state.selectedClosedSprintId = "";
+    await loadProjectBoard(state.selectedProjectId);
+  });
 }
 
 function renderActions() {
   actionBar.innerHTML = "";
   const sprintId = state.selectedSprintId;
-  const canExport =
-    sprintId && ["product_owner", "scrum_master", "admin"].includes(state.user.role);
-  exportHint?.classList.toggle("hidden", !canExport);
-  if (["developer", "scrum_master", "admin"].includes(state.user.role) && sprintId) {
+  if (["developer", "scrum_master", "admin"].includes(state.user?.role) && sprintId) {
     const storyBtn = document.createElement("button");
     storyBtn.type = "button";
-    storyBtn.textContent = "Agregar historia";
+    storyBtn.textContent = "Agregar historia al sprint activo";
     storyBtn.addEventListener("click", () => addStory(sprintId));
     actionBar.appendChild(storyBtn);
-  }
-  if (canExport) {
-    const exportWrap = document.createElement("div");
-    exportWrap.className = "export-actions";
-    const formatSelect = document.createElement("select");
-    formatSelect.setAttribute("aria-label", "Formato de exportación");
-    [
-      ["json", "JSON"],
-      ["csv", "CSV"],
-      ["xlsx", "Excel"],
-      ["pdf", "PDF"],
-    ].forEach(([value, label]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      formatSelect.appendChild(option);
-    });
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "ghost";
-    saveBtn.textContent = "Guardar en historial";
-    saveBtn.addEventListener("click", () => archiveReport(sprintId, formatSelect.value));
-
-    const exportBtn = document.createElement("button");
-    exportBtn.type = "button";
-    exportBtn.className = "ghost";
-    exportBtn.textContent = "Descargar";
-    exportBtn.addEventListener("click", () => exportReport(sprintId, formatSelect.value));
-    exportWrap.append(formatSelect, saveBtn, exportBtn);
-    actionBar.appendChild(exportWrap);
   }
 }
 
@@ -525,7 +598,21 @@ async function addStory(sprintId) {
       acceptance_criteria: [`Criterio funcional para ${title}`],
     }),
   });
-  await loadSprintDetail(sprintId);
+  await refreshProjectBoard();
+}
+
+async function registerWork(storyId) {
+  try {
+    await api(`/api/stories/${storyId}/register-work`, { method: "POST" });
+    window.alert("Trabajo registrado y copia guardada en el historial.");
+    if (hasAction("history")) {
+      state.historyResultsVisible = true;
+      await loadReportHistory(state.selectedProjectId);
+    }
+  } catch (error) {
+    window.alert(error.message || "No se pudo registrar el trabajo.");
+  }
+  await refreshProjectBoard();
 }
 
 async function archiveReport(sprintId, format = "json") {
@@ -599,20 +686,21 @@ function canVerify() {
   return ["developer", "scrum_master", "admin"].includes(state.user.role);
 }
 
-function renderStories(stories) {
-  storiesBox.innerHTML = "";
-  if (!stories.length) {
-    storiesBox.innerHTML = "<p class='hint'>No hay historias en este sprint.</p>";
-    return;
-  }
-  stories.forEach((story) => {
-    const node = storyTemplate.content.firstElementChild.cloneNode(true);
+function appendStoryCard(story, container, options = {}) {
+  const node = storyTemplate.content.firstElementChild.cloneNode(true);
+  if (options.featured) node.classList.add("story-featured");
     node.querySelector(".story-title").textContent = story.title;
     node.querySelector(".story-status").textContent =
       story.status === "closed" ? "Cerrada" : "En curso";
     node.querySelector(".badge.compliance").textContent = `${story.compliance}% DoD`;
     node.querySelector(".badge.compliance").classList.toggle("closed", story.status === "closed");
     node.querySelector(".badge.reopen").textContent = `${story.reopen_count} reaperturas`;
+    if (story.work_registered) {
+      const reg = document.createElement("span");
+      reg.className = "badge registered";
+      reg.textContent = "Registrado";
+      node.querySelector(".story-badges").appendChild(reg);
+    }
 
     const checks = node.querySelector(".checks");
     (story.checklist || []).forEach((item) => {
@@ -653,7 +741,7 @@ function renderStories(stories) {
               evidence,
             }),
           });
-          await loadSprintDetail(state.selectedSprintId);
+          await refreshProjectBoard();
         };
         passBtn.addEventListener("click", () => send(true));
         failBtn.addEventListener("click", () => send(false));
@@ -667,14 +755,18 @@ function renderStories(stories) {
     });
 
     const actions = node.querySelector(".story-actions");
-    if (canVerify()) {
+    const storyOpen = story.status !== "closed";
+    if (canVerify() && storyOpen) {
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.textContent = "Solicitar cierre";
-      closeBtn.disabled = story.status === "closed";
       closeBtn.addEventListener("click", async () => {
         try {
           await api(`/api/stories/${story.id}/close`, { method: "POST" });
+          if (hasAction("history")) {
+            state.historyResultsVisible = true;
+            await loadReportHistory(state.selectedProjectId);
+          }
         } catch (error) {
           const flash = document.createElement("div");
           flash.className = "flash";
@@ -682,29 +774,22 @@ function renderStories(stories) {
           actions.appendChild(flash);
           return;
         }
-        await loadSprintDetail(state.selectedSprintId);
+        await refreshProjectBoard();
       });
-      actions.appendChild(closeBtn);
+      const registerBtn = document.createElement("button");
+      registerBtn.type = "button";
+      registerBtn.className = "ghost";
+      registerBtn.textContent = "Registrar trabajo";
+      registerBtn.addEventListener("click", () => registerWork(story.id));
+      actions.append(closeBtn, registerBtn);
+    } else if (story.status === "closed") {
+      const note = document.createElement("p");
+      note.className = "hint";
+      note.textContent = "Cierre registrado automáticamente en el historial.";
+      actions.appendChild(note);
     }
 
-    if (story.status === "closed" && canVerify()) {
-      const reopenBtn = document.createElement("button");
-      reopenBtn.type = "button";
-      reopenBtn.className = "warn";
-      reopenBtn.textContent = "Registrar retrabajo";
-      reopenBtn.addEventListener("click", async () => {
-        const reason = window.prompt("Motivo de la reapertura");
-        if (!reason) return;
-        await api(`/api/stories/${story.id}/reopen`, {
-          method: "POST",
-          body: JSON.stringify({ reason, hours: 1 }),
-        });
-        await loadSprintDetail(state.selectedSprintId);
-      });
-      actions.appendChild(reopenBtn);
-    }
-
-    if (hasAction("acceptance") && story.status !== "closed") {
+    if (hasAction("acceptance") && storyOpen) {
       const acceptBtn = document.createElement("button");
       acceptBtn.type = "button";
       acceptBtn.className = "ghost";
@@ -716,13 +801,17 @@ function renderStories(stories) {
           method: "POST",
           body: JSON.stringify({ description }),
         });
-        await loadSprintDetail(state.selectedSprintId);
+        await refreshProjectBoard();
       });
       actions.appendChild(acceptBtn);
     }
 
-    storiesBox.appendChild(node);
-  });
+    container.appendChild(node);
+}
+
+function renderStories(stories) {
+  /* compat: historias se renderizan vía appendStoryCard en el tablero */
+  void stories;
 }
 
 loginForm.addEventListener("submit", async (event) => {
@@ -823,4 +912,5 @@ logoutBtn.addEventListener("click", async () => {
   showLogin();
 });
 
+bindClosedSprintControls();
 bootstrap();

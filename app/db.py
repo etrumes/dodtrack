@@ -235,6 +235,9 @@ def _migrate(conn):
     if use_postgres():
         conn.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS expires_at TEXT")
         conn.execute("ALTER TABLE stories ADD COLUMN IF NOT EXISTS ever_closed INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            "ALTER TABLE stories ADD COLUMN IF NOT EXISTS work_registered INTEGER NOT NULL DEFAULT 0"
+        )
         conn.execute("ALTER TABLE sprints ADD COLUMN IF NOT EXISTS sequence_number INTEGER")
         conn.execute("ALTER TABLE report_history ADD COLUMN IF NOT EXISTS sprint_sequence INTEGER")
         _backfill_sprint_sequences(conn)
@@ -245,6 +248,9 @@ def _migrate(conn):
     story_cols = _sqlite_columns(conn, "stories")
     if "ever_closed" not in story_cols:
         conn.execute("ALTER TABLE stories ADD COLUMN ever_closed INTEGER NOT NULL DEFAULT 0")
+    story_cols = _sqlite_columns(conn, "stories")
+    if "work_registered" not in story_cols:
+        conn.execute("ALTER TABLE stories ADD COLUMN work_registered INTEGER NOT NULL DEFAULT 0")
     conn.execute(
         "UPDATE stories SET ever_closed = 1 WHERE status = 'closed' OR reopen_count > 0"
     )

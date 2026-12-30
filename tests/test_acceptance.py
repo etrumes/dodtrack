@@ -363,3 +363,40 @@ def test_developer_cannot_create_sprint(client):
         json={"name": "Sprint no autorizado"},
     )
     assert denied.status_code == 403
+
+
+def test_project_board_highlights_onboarding_and_open_sprints(client):
+    from app.seed import DEMO_PROJECT_NAME
+    from app.services import ONBOARDING_STORY_TITLE
+
+    developer = login(client, "dev@dodtrack.local", "dev123")
+    projects = client.get("/api/projects", headers=auth_header(developer)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
+    resp = client.get(f"/api/projects/{project_id}/board", headers=auth_header(developer))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["onboarding_story"]["title"] == ONBOARDING_STORY_TITLE
+    assert len(body["open_sprints"]) <= 2
+    assert body["closed_meta"]["total"] >= 2
+
+
+def test_register_work_archives_history_entry(client):
+    from app.seed import DEMO_PROJECT_NAME
+
+    developer = login(client, "dev@dodtrack.local", "dev123")
+    po = login(client, "po@dodtrack.local", "po123")
+    _sprint_id, story = _pilot_story(client, auth_header(developer))
+    registered = client.post(
+        f"/api/stories/{story['id']}/register-work",
+        headers=auth_header(developer),
+    )
+    assert registered.status_code == 200, registered.text
+    assert registered.json()["work_registered"] is True
+    projects = client.get("/api/projects", headers=auth_header(po)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
+    history = client.get(
+        f"/api/projects/{project_id}/report-history?limit=50",
+        headers=auth_header(po),
+    ).json()
+    sources = {entry.get("source") for entry in history["entries"]}
+    assert "register_work" in sources

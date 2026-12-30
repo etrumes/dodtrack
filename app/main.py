@@ -34,9 +34,11 @@ from .services import (
     get_sprint_or_404,
     get_story_or_404,
     pending_items,
+    project_board_bundle,
     project_id_for_story,
     require_project_access,
     role_board,
+    sprint_detail_bundle,
     sprint_metrics,
     story_checklist,
     story_compliance,
@@ -272,7 +274,11 @@ def project_detail(project_id: str, user=Depends(current_user)):
         )
         sprints = rows_to_list(
             conn.execute(
-                "SELECT * FROM sprints WHERE project_id = ? ORDER BY name",
+                """
+                SELECT * FROM sprints
+                WHERE project_id = ?
+                ORDER BY sequence_number ASC, name ASC
+                """,
                 (project_id,),
             ).fetchall()
         )
@@ -352,19 +358,27 @@ def sprint_detail(sprint_id: str, user=Depends(current_user)):
     with get_conn() as conn:
         sprint = get_sprint_or_404(conn, sprint_id)
         require_project_access(conn, user, sprint["project_id"])
-        stories = rows_to_list(
-            conn.execute(
-                "SELECT * FROM stories WHERE sprint_id = ? ORDER BY title",
-                (sprint_id,),
-            ).fetchall()
+        return sprint_detail_bundle(conn, sprint_id)
+
+
+@app.get("/api/projects/{project_id}/board")
+def project_board(
+    project_id: str,
+    closed_page: int = Query(1, ge=1),
+    closed_limit: int = Query(5, ge=1, le=20),
+    closed_sprint_id: str | None = Query(None),
+    user=Depends(current_user),
+):
+    with get_conn() as conn:
+        get_project_or_404(conn, project_id)
+        require_project_access(conn, user, project_id)
+        return project_board_bundle(
+            conn,
+            project_id,
+            closed_page=closed_page,
+            closed_limit=closed_limit,
+            closed_sprint_id=closed_sprint_id,
         )
-        for story in stories:
-            story["compliance"] = story_dod_compliance(conn, story["id"])
-            story["close_compliance"] = story_compliance(conn, story["id"])
-            story["pending"] = pending_items(conn, story["id"])
-            story["checklist"] = story_checklist(conn, story["id"])
-        metrics = sprint_metrics(conn, sprint_id)
-    return {"sprint": sprint, "stories": stories, "metrics": metrics}
 
 
 @app.post("/api/sprints/{sprint_id}/stories")
@@ -478,11 +492,57 @@ def close_story(
         require_project_access(conn, user, project_id_for_story(conn, story_id))
         assert_can_close(conn, story_id)
         conn.execute(
-            "UPDATE stories SET status = 'closed', ever_closed = 1 WHERE id = ?",
+            "UPDATE stories SET status = 'closed', ever_closed = 1, work_registered = 1 WHERE id = ?",
             (story_id,),
+        )
+        sprint = get_sprint_or_404(conn, story["sprint_id"])
+        payload = build_report_payload(conn, story["sprint_id"])
+        save_report_history(
+            conn,
+            project_id=sprint["project_id"],
+            sprint_id=story["sprint_id"],
+            user_id=user["id"],
+            fmt="json",
+            payload=payload,
+            source="auto_close",
         )
         metrics = sprint_metrics(conn, story["sprint_id"])
     return {"story_id": story_id, "status": "closed", "metrics": metrics}
+
+
+@app.post("/api/stories/{story_id}/register-work")
+def register_work(
+    story_id: str,
+    user=Depends(require_roles("developer", "scrum_master", "admin")),
+):
+    with get_conn() as conn:
+        story = get_story_or_404(conn, story_id)
+        project_id = project_id_for_story(conn, story_id)
+        require_project_access(conn, user, project_id)
+        if story["status"] == "closed":
+            raise HTTPException(status_code=409, detail="La historia ya está cerrada")
+        conn.execute(
+            "UPDATE stories SET work_registered = 1 WHERE id = ?",
+            (story_id,),
+        )
+        sprint = get_sprint_or_404(conn, story["sprint_id"])
+        payload = build_report_payload(conn, story["sprint_id"])
+        history_id = save_report_history(
+            conn,
+            project_id=project_id,
+            sprint_id=story["sprint_id"],
+            user_id=user["id"],
+            fmt="json",
+            payload=payload,
+            source="register_work",
+        )
+        metrics = sprint_metrics(conn, story["sprint_id"])
+    return {
+        "story_id": story_id,
+        "history_id": history_id,
+        "work_registered": True,
+        "metrics": metrics,
+    }
 
 
 @app.post("/api/stories/{story_id}/reopen")

@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
+import math
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 
-from .db import row_to_dict, rows_to_list
+from .db import row_to_dict, rows_to_list, use_postgres
+
+ONBOARDING_STORY_TITLE = "Onboarding y ayuda contextual"
 
 ROLE_BOARDS = {
     "admin": {
@@ -248,6 +251,132 @@ def sprint_metrics(conn, sprint_id: str):
         "historiasTotal": len(stories),
         "historiasReabiertas": len(reopened),
         "tiempoVerificacionMs": max_latency,
+    }
+
+
+def _sprint_sort_open():
+    if use_postgres():
+        return "sequence_number DESC NULLS LAST, name DESC"
+    return "sequence_number DESC, name DESC"
+
+
+def _sprint_sort_closed():
+    if use_postgres():
+        return "sequence_number ASC NULLS LAST, name ASC"
+    return "sequence_number ASC, name ASC"
+
+
+def enrich_story_row(conn, story: dict) -> dict:
+    data = dict(story)
+    data["compliance"] = story_dod_compliance(conn, data["id"])
+    data["close_compliance"] = story_compliance(conn, data["id"])
+    data["pending"] = pending_items(conn, data["id"])
+    data["checklist"] = story_checklist(conn, data["id"])
+    data["work_registered"] = bool(data.get("work_registered"))
+    return data
+
+
+def sprint_detail_bundle(conn, sprint_id: str) -> dict:
+    sprint = get_sprint_or_404(conn, sprint_id)
+    stories = rows_to_list(
+        conn.execute(
+            "SELECT * FROM stories WHERE sprint_id = ? ORDER BY title",
+            (sprint_id,),
+        ).fetchall()
+    )
+    stories = [enrich_story_row(conn, story) for story in stories]
+    metrics = sprint_metrics(conn, sprint_id)
+    return {"sprint": sprint, "stories": stories, "metrics": metrics}
+
+
+def find_onboarding_story(conn, project_id: str) -> dict | None:
+    row = conn.execute(
+        """
+        SELECT s.*
+        FROM stories s
+        JOIN sprints sp ON sp.id = s.sprint_id
+        WHERE sp.project_id = ? AND s.title = ?
+        LIMIT 1
+        """,
+        (project_id, ONBOARDING_STORY_TITLE),
+    ).fetchone()
+    if not row:
+        return None
+    return enrich_story_row(conn, row_to_dict(row))
+
+
+def paginate_closed_sprints(conn, project_id: str, page: int, limit: int) -> tuple[list[dict], int]:
+    total_row = conn.execute(
+        """
+        SELECT COUNT(*) AS total
+        FROM sprints
+        WHERE project_id = ? AND status = 'closed'
+        """,
+        (project_id,),
+    ).fetchone()
+    total = int(total_row["total"] if total_row else 0)
+    offset = max(page - 1, 0) * limit
+    order = _sprint_sort_closed()
+    rows = rows_to_list(
+        conn.execute(
+            f"""
+            SELECT id, project_id, name, status, sequence_number
+            FROM sprints
+            WHERE project_id = ? AND status = 'closed'
+            ORDER BY {order}
+            LIMIT ? OFFSET ?
+            """,
+            (project_id, limit, offset),
+        ).fetchall()
+    )
+    return rows, total
+
+
+def project_board_bundle(
+    conn,
+    project_id: str,
+    *,
+    closed_page: int = 1,
+    closed_limit: int = 5,
+    closed_sprint_id: str | None = None,
+) -> dict:
+    open_rows = rows_to_list(
+        conn.execute(
+            f"""
+            SELECT id, project_id, name, status, sequence_number
+            FROM sprints
+            WHERE project_id = ? AND status = 'open'
+            ORDER BY {_sprint_sort_open()}
+            LIMIT 2
+            """,
+            (project_id,),
+        ).fetchall()
+    )
+    open_sprints = [sprint_detail_bundle(conn, row["id"]) for row in open_rows]
+    onboarding = find_onboarding_story(conn, project_id)
+    closed_sprints, closed_total = paginate_closed_sprints(
+        conn, project_id, closed_page, closed_limit
+    )
+    closed_pages = max(1, math.ceil(closed_total / closed_limit) if closed_total else 1)
+    closed_detail = None
+    chosen_id = closed_sprint_id
+    if closed_sprints:
+        valid_ids = {row["id"] for row in closed_sprints}
+        if not chosen_id or chosen_id not in valid_ids:
+            chosen_id = closed_sprints[0]["id"]
+        closed_detail = sprint_detail_bundle(conn, chosen_id)
+    return {
+        "onboarding_story": onboarding,
+        "open_sprints": open_sprints,
+        "closed_sprints": closed_sprints,
+        "closed_sprint_detail": closed_detail,
+        "closed_meta": {
+            "total": closed_total,
+            "page": closed_page,
+            "pages": closed_pages,
+            "limit": closed_limit,
+            "selected_id": chosen_id,
+        },
     }
 
 

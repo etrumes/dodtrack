@@ -101,10 +101,6 @@
           <section class="panel main-panel">
             <div class="toolbar">
               <div class="toolbar-heading">
-                <label class="sprint-picker" id="sprintPickerWrap">
-                  Sprint
-                  <select id="sprintSelect" aria-label="Seleccionar sprint"></select>
-                </label>
                 <p id="roleHint" class="hint"></p>
               </div>
               <button id="logoutBtn" class="ghost" type="button">Cerrar sesión</button>
@@ -146,13 +142,20 @@
               </form>
             </div>
 
-            <div id="metricsBox" class="metrics-grid"></div>
-            <p class="export-hint hint hidden" id="exportHint">
-              Elige el formato, pulsa <strong>Guardar en historial</strong> o
-              <strong>Descargar</strong> (también archiva una copia).
-            </p>
+            <div id="onboardingBox" class="featured-zone"></div>
+            <div id="openSprintsBox" class="sprint-sections"></div>
+            <section id="closedSprintsPanel" class="closed-sprints-panel">
+              <h3>Sprints cerrados</h3>
+              <p class="hint">Historias de sprints ya cerrados, en orden de creación.</p>
+              <div id="closedSprintTabs" class="closed-sprint-tabs"></div>
+              <div id="closedSprintPager" class="history-pager hidden">
+                <button type="button" id="closedSprintPrev" class="ghost">Anterior</button>
+                <span id="closedSprintPageLabel"></span>
+                <button type="button" id="closedSprintNext" class="ghost">Siguiente</button>
+              </div>
+              <div id="closedSprintBox" class="sprint-section"></div>
+            </section>
             <div class="actions" id="actionBar"></div>
-            <div id="storiesBox" class="stories"></div>
           </section>
         </div>
       </section>
@@ -181,6 +184,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=historial-ui" defer></script>
+    <script src="/assets/js/app.js?v=board-work" defer></script>
   </body>
 </html>

@@ -57,7 +57,7 @@ DEMO_SPRINT_SCENARIOS = [
     },
     {
         "name": "Sprint 3 · Metrics & flow efficiency",
-        "status": "closed",
+        "status": "open",
         "stories": [
             ("Tablero de cumplimiento por sprint", 3, False, 0),
             ("Indicadores de retrabajo y reapertura", 3, False, 0),
@@ -85,7 +85,7 @@ DEMO_SPRINT_SCENARIOS = [
 DEMO_SPRINT_WORKFLOW_NAME = DEMO_SPRINT_SCENARIOS[3]["name"]
 
 # Versión del catálogo demo en PostgreSQL/SQLite; solo se re-siembra al subir esta versión.
-DEMO_SPRINT_CATALOG_VERSION = "3"
+DEMO_SPRINT_CATALOG_VERSION = "4"
 APP_META_DEMO_SPRINT_CATALOG = "demo_sprint_catalog_version"
 APP_META_DEMO_REPORT_HISTORY = "demo_report_history_seeded"
 

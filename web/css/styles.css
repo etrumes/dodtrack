@@ -340,6 +340,76 @@ button:disabled {
   display: none;
 }
 
+.featured-zone {
+  margin-bottom: 1rem;
+}
+
+.featured-zone .story-card {
+  border-width: 2px;
+  border-color: var(--accent);
+}
+
+.sprint-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.sprint-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sprint-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sprint-section-head h3 {
+  margin: 0;
+}
+
+.closed-sprints-panel {
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.closed-sprint-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.closed-sprint-tabs button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.badge.registered {
+  background: #e8f4e0;
+  color: #2d5a1e;
+}
+
+.metrics-grid-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-width: 22rem;
+}
+
+.metrics-grid-compact .metric-card {
+  flex: 1 1 5rem;
+  padding: 0.35rem 0.5rem;
+}
+
 .history-filter {
   display: flex;
   flex-direction: column;
