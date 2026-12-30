@@ -28,6 +28,7 @@ dodtrack/
 - Gestión de usuarios, proyectos, DoD, sprints e historias
 - Verificación con evidencia y bloqueo de cierre en el servidor
 - Métricas de cumplimiento y retrabajo
+- Exportación del reporte por sprint en **JSON**, **CSV**, **Excel** y **PDF**
 - Persistencia SQLite en local y PostgreSQL cuando existe `DATABASE_URL`
 
 ## Ejecutar en local

@@ -194,17 +194,41 @@ def test_ca09_metrics_show_compliance_and_rework(client):
         assert "tasaRetrabajo" in body
 
 
+def _pilot_sprint_id(client, session):
+    projects = client.get("/api/projects", headers=auth_header(session)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == "Portal interno DoDTrack")
+    project = client.get(f"/api/projects/{project_id}", headers=auth_header(session)).json()
+    return project["sprints"][0]["id"]
+
+
 def test_ca10_export_contains_both_metrics(client):
     po = login(client, "po@dodtrack.local", "po123")
-    projects = client.get("/api/projects", headers=auth_header(po)).json()
-    project_id = next(item["id"] for item in projects if item["name"] == "Portal interno DoDTrack")
-    project = client.get(f"/api/projects/{project_id}", headers=auth_header(po)).json()
-    sprint_id = project["sprints"][0]["id"]
+    sprint_id = _pilot_sprint_id(client, po)
     report = client.get(f"/api/sprints/{sprint_id}/report", headers=auth_header(po))
     assert report.status_code == 200
     body = report.json()
     assert "cumplimientoDoD" in body["metrics"]
     assert "tasaRetrabajo" in body["metrics"]
+    assert "project" in body
+
+
+def test_export_report_csv_xlsx_and_pdf(client):
+    po = login(client, "po@dodtrack.local", "po123")
+    sprint_id = _pilot_sprint_id(client, po)
+    headers = auth_header(po)
+
+    csv_resp = client.get(f"/api/sprints/{sprint_id}/report?format=csv", headers=headers)
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers.get("content-type", "")
+    assert "Cumplimiento DoD" in csv_resp.text
+
+    xlsx_resp = client.get(f"/api/sprints/{sprint_id}/report?format=xlsx", headers=headers)
+    assert xlsx_resp.status_code == 200
+    assert xlsx_resp.content[:2] == b"PK"
+
+    pdf_resp = client.get(f"/api/sprints/{sprint_id}/report?format=pdf", headers=headers)
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.content.startswith(b"%PDF")
 
 
 def test_ca11_developer_cannot_define_dod(client):

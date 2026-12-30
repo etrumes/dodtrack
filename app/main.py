@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Body, Depends, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,6 +19,7 @@ from .security import (
     security,
     verify_password,
 )
+from .report_export import build_report_payload, export_report_response, parse_format
 from .seed import seed_demo_data
 from .services import (
     assert_can_close,
@@ -513,27 +514,15 @@ def metrics(sprint_id: str, user=Depends(current_user)):
 @app.get("/api/sprints/{sprint_id}/report")
 def export_report(
     sprint_id: str,
+    format: str = Query("json", description="json, csv, xlsx o pdf"),
     user=Depends(require_roles("product_owner", "scrum_master", "admin")),
 ):
+    fmt = parse_format(format)
     with get_conn() as conn:
         sprint = get_sprint_or_404(conn, sprint_id)
         require_project_access(conn, user, sprint["project_id"])
-        stories = rows_to_list(
-            conn.execute("SELECT * FROM stories WHERE sprint_id = ?", (sprint_id,)).fetchall()
-        )
-        for story in stories:
-            story["compliance"] = story_dod_compliance(conn, story["id"])
-            story["verifications"] = list(verification_map(conn, story["id"]).values())
-        payload = {
-            "sprint": sprint,
-            "metrics": sprint_metrics(conn, sprint_id),
-            "stories": stories,
-            "exported_at": utc_now(),
-        }
-    return JSONResponse(
-        payload,
-        headers={"Content-Disposition": f'attachment; filename="dodtrack-sprint-{sprint_id}.json"'},
-    )
+        payload = build_report_payload(conn, sprint_id)
+    return export_report_response(payload, fmt)
 
 
 @app.get("/")

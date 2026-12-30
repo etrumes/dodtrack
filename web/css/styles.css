@@ -291,6 +291,21 @@ button:disabled {
   margin-bottom: 1rem;
 }
 
+.export-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.export-actions select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+
 .stories {
   display: grid;
   gap: 1rem;

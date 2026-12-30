@@ -282,12 +282,28 @@ function renderActions() {
     actionBar.appendChild(storyBtn);
   }
   if (sprintId && ["product_owner", "scrum_master", "admin"].includes(state.user.role)) {
+    const exportWrap = document.createElement("div");
+    exportWrap.className = "export-actions";
+    const formatSelect = document.createElement("select");
+    formatSelect.setAttribute("aria-label", "Formato de exportación");
+    [
+      ["json", "JSON"],
+      ["csv", "CSV"],
+      ["xlsx", "Excel"],
+      ["pdf", "PDF"],
+    ].forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      formatSelect.appendChild(option);
+    });
     const exportBtn = document.createElement("button");
     exportBtn.type = "button";
     exportBtn.className = "ghost";
     exportBtn.textContent = "Exportar reporte";
-    exportBtn.addEventListener("click", () => exportReport(sprintId));
-    actionBar.appendChild(exportBtn);
+    exportBtn.addEventListener("click", () => exportReport(sprintId, formatSelect.value));
+    exportWrap.append(formatSelect, exportBtn);
+    actionBar.appendChild(exportWrap);
   }
 }
 
@@ -305,10 +321,11 @@ async function addStory(sprintId) {
   await loadSprintDetail(sprintId);
 }
 
-async function exportReport(sprintId) {
-  const response = await fetch(`/api/sprints/${sprintId}/report`, {
-    headers: { Authorization: `Bearer ${state.token}` },
-  });
+async function exportReport(sprintId, format = "json") {
+  const response = await fetch(
+    `/api/sprints/${sprintId}/report?format=${encodeURIComponent(format)}`,
+    { headers: { Authorization: `Bearer ${state.token}` } },
+  );
   if (!response.ok) {
     window.alert("No se pudo exportar el reporte");
     return;
@@ -317,7 +334,9 @@ async function exportReport(sprintId) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `dodtrack-sprint-${sprintId}.json`;
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename=\"?([^\"]+)\"?/i);
+  anchor.download = match?.[1] || `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`;
   anchor.click();
   URL.revokeObjectURL(url);
 }
