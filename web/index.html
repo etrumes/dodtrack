@@ -70,55 +70,41 @@
             <div id="projectMeta" class="meta"></div>
             <h3>Miembros</h3>
             <ul id="memberList" class="plain-list"></ul>
-            <h3>DoD vigente</h3>
-            <ul id="dodList" class="plain-list"></ul>
-            <h3>Sprints</h3>
-            <ul id="sprintList" class="plain-list clickable"></ul>
             <div id="historyPanel" class="history-panel hidden">
-              <h3>Historial de reportes</h3>
-              <p class="hint">
-                Busca por <strong>número de sprint</strong> (ej. 210) o texto del nombre. Paginado para proyectos grandes.
-              </p>
-              <div class="history-filters">
-                <label class="history-filter">
-                  Nº sprint
-                  <input
-                    id="historySprintNumber"
-                    type="number"
-                    min="1"
-                    placeholder="210"
-                    aria-label="Número de sprint"
-                  />
-                </label>
-                <label class="history-filter history-filter-grow">
-                  Buscar
-                  <input
-                    id="historySearchQuery"
-                    type="search"
-                    placeholder="Nombre o número…"
-                    aria-label="Buscar en historial"
-                  />
-                </label>
-              </div>
+              <h3>Historial</h3>
+              <label class="history-filter history-filter-grow">
+                Buscar
+                <input
+                  id="historySearchQuery"
+                  type="search"
+                  placeholder="Nº de sprint o nombre del informe"
+                  aria-label="Buscar en historial"
+                />
+              </label>
               <div class="history-filter-actions">
                 <button type="button" id="historyApplyFilters" class="ghost">Aplicar filtros</button>
                 <button type="button" id="historyCurrentSprint" class="ghost">Sprint seleccionado</button>
                 <button type="button" id="historyClearFilters" class="ghost">Ver todos</button>
               </div>
-              <p id="historySummary" class="hint history-summary"></p>
-              <ul id="historyList" class="plain-list history-list"></ul>
-              <div id="historyPager" class="history-pager hidden">
-                <button type="button" id="historyPrevPage" class="ghost">Anterior</button>
-                <span id="historyPageLabel"></span>
-                <button type="button" id="historyNextPage" class="ghost">Siguiente</button>
+              <div id="historyResults" class="history-results hidden">
+                <p id="historySummary" class="hint history-summary"></p>
+                <ul id="historyList" class="plain-list history-list"></ul>
+                <div id="historyPager" class="history-pager hidden">
+                  <button type="button" id="historyPrevPage" class="ghost">Anterior</button>
+                  <span id="historyPageLabel"></span>
+                  <button type="button" id="historyNextPage" class="ghost">Siguiente</button>
+                </div>
               </div>
             </div>
           </aside>
 
           <section class="panel main-panel">
             <div class="toolbar">
-              <div>
-                <h2 id="sprintTitle">Sprint</h2>
+              <div class="toolbar-heading">
+                <label class="sprint-picker" id="sprintPickerWrap">
+                  Sprint
+                  <select id="sprintSelect" aria-label="Seleccionar sprint"></select>
+                </label>
                 <p id="roleHint" class="hint"></p>
               </div>
               <button id="logoutBtn" class="ghost" type="button">Cerrar sesión</button>
@@ -195,6 +181,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=history-search-pdf" defer></script>
+    <script src="/assets/js/app.js?v=historial-ui" defer></script>
   </body>
 </html>

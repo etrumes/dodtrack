@@ -46,6 +46,15 @@ STORY_HEADERS = (
     "Reaperturas",
 )
 
+# Encabezados cortos en PDF para evitar cortes de línea en celdas estrechas.
+PDF_STORY_HEADERS = (
+    "Historia",
+    "Estado",
+    "Puntos",
+    "DoD (%)",
+    "Reaperturas",
+)
+
 
 def _status_label(status: str) -> str:
     return {"in_progress": "En curso", "closed": "Cerrada"}.get(status, status)
@@ -324,13 +333,13 @@ def _pdf_table_style(font: str, header_color: str) -> TableStyle:
             ("RIGHTPADDING", (0, 0), (-1, -1), 6),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("WORDWRAP", (0, 0), (-1, -1), True),
+            ("WORDWRAP", (0, 0), (-1, 0), False),
+            ("WORDWRAP", (0, 1), (-1, -1), True),
         ]
     )
 
 
-def _pdf_plain(text: str) -> str:
-    """Evita fallos de PDF cuando no hay fuente Unicode embebida."""
+def _normalize_pdf_text(text: str, *, ascii_only: bool) -> str:
     plain = str(text)
     replacements = {
         "·": " - ",
@@ -343,12 +352,14 @@ def _pdf_plain(text: str) -> str:
     }
     for source, target in replacements.items():
         plain = plain.replace(source, target)
-    return plain.encode("ascii", "replace").decode("ascii")
+    if ascii_only:
+        return plain.encode("ascii", "replace").decode("ascii")
+    return plain
 
 
-def _escape_pdf(text: str) -> str:
+def _escape_pdf(text: str, *, ascii_only: bool = True) -> str:
     return (
-        _pdf_plain(text)
+        _normalize_pdf_text(text, ascii_only=ascii_only)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
@@ -357,6 +368,7 @@ def _escape_pdf(text: str) -> str:
 
 def render_pdf(payload: dict) -> bytes:
     font = _register_pdf_fonts()
+    ascii_only = font == "Helvetica"
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -394,9 +406,15 @@ def render_pdf(payload: dict) -> bytes:
     exported = _format_exported_at(payload["exported_at"])
     elements = [
         Paragraph("DoDTrack — Reporte de sprint", title_style),
-        Paragraph(f"<b>Proyecto:</b> {_escape_pdf(payload['project']['name'])}", body_style),
-        Paragraph(f"<b>Sprint:</b> {_escape_pdf(payload['sprint']['name'])}", body_style),
-        Paragraph(f"<b>Exportado:</b> {_escape_pdf(exported)}", body_style),
+        Paragraph(
+            f"<b>Proyecto:</b> {_escape_pdf(payload['project']['name'], ascii_only=ascii_only)}",
+            body_style,
+        ),
+        Paragraph(
+            f"<b>Sprint:</b> {_escape_pdf(payload['sprint']['name'], ascii_only=ascii_only)}",
+            body_style,
+        ),
+        Paragraph(f"<b>Exportado:</b> {_escape_pdf(exported, ascii_only=ascii_only)}", body_style),
         Spacer(1, 12),
         Paragraph("<b>Métricas del sprint</b>", body_style),
         Spacer(1, 6),
@@ -414,19 +432,30 @@ def render_pdf(payload: dict) -> bytes:
     metric_table.setStyle(_pdf_table_style(font, "#007332"))
     elements.extend([metric_table, Spacer(1, 14)])
 
-    story_rows = [[Paragraph(f"<b>{_escape_pdf(h)}</b>", cell_style) for h in STORY_HEADERS]]
+    header_style = ParagraphStyle(
+        "ReportHeaderCell",
+        parent=cell_style,
+        fontSize=8.5,
+        leading=10,
+    )
+    story_rows = [
+        [
+            Paragraph(f"<b>{_escape_pdf(h, ascii_only=ascii_only)}</b>", header_style)
+            for h in PDF_STORY_HEADERS
+        ]
+    ]
     for row in _story_table_rows(payload)[1:]:
         title, status, points, compliance, reopen = row
         story_rows.append(
             [
-                Paragraph(_escape_pdf(title), cell_style),
-                Paragraph(_escape_pdf(status), cell_style),
-                Paragraph(_escape_pdf(points), cell_style),
-                Paragraph(_escape_pdf(compliance), cell_style),
-                Paragraph(_escape_pdf(reopen), cell_style),
+                Paragraph(_escape_pdf(title, ascii_only=ascii_only), cell_style),
+                Paragraph(_escape_pdf(status, ascii_only=ascii_only), cell_style),
+                Paragraph(_escape_pdf(points, ascii_only=ascii_only), cell_style),
+                Paragraph(_escape_pdf(compliance, ascii_only=ascii_only), cell_style),
+                Paragraph(_escape_pdf(reopen, ascii_only=ascii_only), cell_style),
             ]
         )
-    width_fracs = (0.46, 0.16, 0.1, 0.14, 0.14)
+    width_fracs = (0.40, 0.14, 0.10, 0.18, 0.18)
     stories_table = Table(
         story_rows,
         colWidths=[usable_width * frac for frac in width_fracs],
@@ -435,7 +464,7 @@ def render_pdf(payload: dict) -> bytes:
     stories_table.setStyle(_pdf_table_style(font, "#7FB536"))
     elements.extend(
         [
-            Paragraph("<b>Historias del sprint</b>", body_style),
+            Paragraph("<b>Historial</b>", body_style),
             Spacer(1, 6),
             stories_table,
         ]

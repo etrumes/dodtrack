@@ -11,6 +11,7 @@ const state = {
   historyEntries: [],
   historyMeta: { total: 0, page: 1, pages: 1, limit: 20 },
   historyFilters: { sprint_id: "", sprint_number: "", q: "" },
+  historyResultsVisible: false,
 };
 
 const DOD_TEMPLATE = [
@@ -32,9 +33,8 @@ const sessionBox = document.getElementById("sessionBox");
 const projectSelect = document.getElementById("projectSelect");
 const projectMeta = document.getElementById("projectMeta");
 const memberList = document.getElementById("memberList");
-const dodList = document.getElementById("dodList");
-const sprintList = document.getElementById("sprintList");
-const sprintTitle = document.getElementById("sprintTitle");
+const sprintSelect = document.getElementById("sprintSelect");
+const sprintPickerWrap = document.getElementById("sprintPickerWrap");
 const roleHint = document.getElementById("roleHint");
 const boardTitle = document.getElementById("boardTitle");
 const metricsBox = document.getElementById("metricsBox");
@@ -53,8 +53,8 @@ const dodForm = document.getElementById("dodForm");
 const dodEditor = document.getElementById("dodEditor");
 const historyPanel = document.getElementById("historyPanel");
 const historyList = document.getElementById("historyList");
-const historySprintNumber = document.getElementById("historySprintNumber");
 const historySearchQuery = document.getElementById("historySearchQuery");
+const historyResults = document.getElementById("historyResults");
 const historyApplyFilters = document.getElementById("historyApplyFilters");
 const historyCurrentSprint = document.getElementById("historyCurrentSprint");
 const historyClearFilters = document.getElementById("historyClearFilters");
@@ -234,41 +234,62 @@ async function loadProjectDetail(projectId) {
   memberList.innerHTML = detail.members
     .map((member) => `<li>${member.name} — ${roleLabel(member.project_role)}</li>`)
     .join("");
-  dodList.innerHTML = detail.dod
-    .map(
-      (item) =>
-        `<li>${item.mandatory ? "Obligatorio" : "Opcional"}: ${item.description} (${item.iso_characteristic})</li>`
-    )
-    .join("");
-  sprintList.innerHTML = detail.sprints
-    .map(
-      (sprint) =>
-        `<li data-sprint-id="${sprint.id}" class="${
-          sprint.id === state.selectedSprintId ? "active" : ""
-        }">${sprint.name}</li>`
-    )
-    .join("");
-  sprintList.querySelectorAll("li").forEach((item) => {
-    item.addEventListener("click", async () => {
-      state.selectedSprintId = item.dataset.sprintId;
-      await loadSprintDetail(state.selectedSprintId);
-      sprintList.querySelectorAll("li").forEach((node) => node.classList.remove("active"));
-      item.classList.add("active");
-    });
-  });
-  const firstSprint = detail.sprints[0];
+  renderSprintPicker(detail.sprints || []);
+  const keepSprint = detail.sprints?.some((sprint) => sprint.id === state.selectedSprintId);
+  const firstSprint = detail.sprints?.[0];
   if (firstSprint) {
-    state.selectedSprintId = firstSprint.id;
-    await loadSprintDetail(firstSprint.id);
-    const active = sprintList.querySelector(`[data-sprint-id="${firstSprint.id}"]`);
-    if (active) active.classList.add("active");
+    if (!keepSprint) state.selectedSprintId = firstSprint.id;
+    if (sprintSelect) sprintSelect.value = state.selectedSprintId;
+    await loadSprintDetail(state.selectedSprintId);
   } else {
-    sprintTitle.textContent = "Sin sprint";
+    state.selectedSprintId = "";
+    if (sprintSelect) sprintSelect.innerHTML = "";
+    sprintPickerWrap?.classList.add("hidden");
     metricsBox.innerHTML = "";
     storiesBox.innerHTML = "<p class='hint'>Crea un sprint para empezar.</p>";
     renderActions();
   }
-  await loadReportHistory(projectId);
+  resetHistoryPanel();
+  refreshHistoryPanelVisibility();
+}
+
+function renderSprintPicker(sprints) {
+  if (!sprintSelect) return;
+  sprintPickerWrap?.classList.toggle("hidden", !sprints.length);
+  sprintSelect.innerHTML = sprints
+    .map((sprint) => `<option value="${sprint.id}">${sprint.name}</option>`)
+    .join("");
+  if (!sprintSelect.dataset.bound) {
+    sprintSelect.dataset.bound = "1";
+    sprintSelect.addEventListener("change", async () => {
+      state.selectedSprintId = sprintSelect.value;
+      if (state.selectedSprintId) await loadSprintDetail(state.selectedSprintId);
+    });
+  }
+}
+
+function parseHistorySearchInput(raw) {
+  const trimmed = String(raw || "").trim();
+  if (/^\d+$/.test(trimmed)) {
+    return { sprint_id: "", sprint_number: trimmed, q: "" };
+  }
+  return { sprint_id: "", sprint_number: "", q: trimmed };
+}
+
+function resetHistoryPanel() {
+  state.historyResultsVisible = false;
+  state.historyEntries = [];
+  state.historyFilters = { sprint_id: "", sprint_number: "", q: "" };
+  state.historyMeta.page = 1;
+  if (historySearchQuery) historySearchQuery.value = "";
+  if (historyList) historyList.innerHTML = "";
+  if (historySummary) historySummary.textContent = "";
+  historyResults?.classList.add("hidden");
+}
+
+function refreshHistoryPanelVisibility() {
+  const canHistory = hasAction("history");
+  historyPanel?.classList.toggle("hidden", !canHistory);
 }
 
 function formatHistoryDate(value) {
@@ -290,19 +311,16 @@ function historyQueryParams(page = state.historyMeta.page) {
 }
 
 function applyHistoryFiltersFromForm(resetPage = true) {
-  state.historyFilters = {
-    sprint_id: "",
-    sprint_number: historySprintNumber?.value?.trim() || "",
-    q: historySearchQuery?.value?.trim() || "",
-  };
+  state.historyFilters = parseHistorySearchInput(historySearchQuery?.value);
   if (resetPage) state.historyMeta.page = 1;
+  state.historyResultsVisible = true;
 }
 
 function clearHistoryFilters() {
   state.historyFilters = { sprint_id: "", sprint_number: "", q: "" };
   state.historyMeta.page = 1;
-  if (historySprintNumber) historySprintNumber.value = "";
   if (historySearchQuery) historySearchQuery.value = "";
+  state.historyResultsVisible = true;
 }
 
 function filterHistoryBySelectedSprint() {
@@ -314,14 +332,21 @@ function filterHistoryBySelectedSprint() {
     q: "",
   };
   state.historyMeta.page = 1;
-  if (historySprintNumber) {
-    historySprintNumber.value = sprint.sequence_number ? String(sprint.sequence_number) : "";
+  if (historySearchQuery) {
+    historySearchQuery.value = sprint.sequence_number
+      ? String(sprint.sequence_number)
+      : sprint.name;
   }
-  if (historySearchQuery) historySearchQuery.value = "";
+  state.historyResultsVisible = true;
 }
 
 function renderHistoryList() {
   if (!historyList) return;
+  if (!state.historyResultsVisible) {
+    historyResults?.classList.add("hidden");
+    return;
+  }
+  historyResults?.classList.remove("hidden");
   const entries = state.historyEntries || [];
   const { total, page, pages } = state.historyMeta;
   if (historySummary) {
@@ -376,11 +401,9 @@ function renderHistoryList() {
 }
 
 async function loadReportHistory(projectId, page = state.historyMeta.page) {
-  const canHistory = hasAction("history");
-  historyPanel?.classList.toggle("hidden", !canHistory);
-  if (!canHistory || !projectId) {
-    state.historyEntries = [];
-    if (historyList) historyList.innerHTML = "";
+  refreshHistoryPanelVisibility();
+  if (!hasAction("history") || !projectId || !state.historyResultsVisible) {
+    if (!state.historyResultsVisible) renderHistoryList();
     return;
   }
   try {
@@ -424,24 +447,14 @@ function bindHistoryControls() {
     if (state.historyMeta.page >= state.historyMeta.pages) return;
     await loadReportHistory(state.selectedProjectId, state.historyMeta.page + 1);
   });
-  let debounceTimer;
-  historySearchQuery?.addEventListener("input", () => {
-    window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(async () => {
-      applyHistoryFiltersFromForm(true);
-      await loadReportHistory(state.selectedProjectId, 1);
-    }, 400);
-  });
-  historySprintNumber?.addEventListener("change", async () => {
-    applyHistoryFiltersFromForm(true);
-    await loadReportHistory(state.selectedProjectId, 1);
-  });
 }
 
 async function loadSprintDetail(sprintId) {
   const detail = await api(`/api/sprints/${sprintId}`);
   state.sprintDetail = detail;
-  sprintTitle.textContent = detail.sprint.name;
+  if (sprintSelect && sprintSelect.value !== sprintId) {
+    sprintSelect.value = sprintId;
+  }
   renderMetrics(detail.metrics);
   renderActions();
   renderStories(detail.stories);
@@ -520,6 +533,7 @@ async function archiveReport(sprintId, format = "json") {
     await api(`/api/sprints/${sprintId}/report/archive?format=${encodeURIComponent(format)}`, {
       method: "POST",
     });
+    filterHistoryBySelectedSprint();
     await loadReportHistory(state.selectedProjectId);
     window.alert("Reporte guardado en el historial del proyecto.");
   } catch (_error) {
@@ -575,7 +589,10 @@ async function exportReport(sprintId, format = "json") {
     response,
     `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`,
   );
-  if (ok) await loadReportHistory(state.selectedProjectId);
+  if (ok) {
+    filterHistoryBySelectedSprint();
+    await loadReportHistory(state.selectedProjectId);
+  }
 }
 
 function canVerify() {
