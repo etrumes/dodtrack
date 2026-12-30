@@ -32,6 +32,14 @@ Esa URL es el enlace que puedes enviar. Cualquier persona lo abre en el navegado
 
 También puedes usar **New → Blueprint** si Render lee `dodtrack/render.yaml`.
 
+### Actualizar la demo en línea
+
+Tras cada `git push` a `main`, si los cambios no aparecen en la URL pública:
+
+1. Abre [Render Dashboard](https://dashboard.render.com/) → servicio **dodtrack**.
+2. Pulsa **Manual Deploy** → **Deploy latest commit** (o activa **Auto-Deploy** en *Settings* para que cada push despliegue solo).
+3. Espera **Deploy succeeded | Live** y recarga https://dodtrack.onrender.com con **Ctrl+F5**.
+
 ## 3. Comprueba el enlace
 
 1. Ábrelo en una ventana de incógnito.
