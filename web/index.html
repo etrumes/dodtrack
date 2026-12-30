@@ -77,10 +77,29 @@
                 <input
                   id="historySearchQuery"
                   type="search"
-                  placeholder="Nº de sprint o nombre del informe"
+                  placeholder="Nombre, nº de sprint, palabra clave…"
                   aria-label="Buscar en historial"
                 />
               </label>
+              <div class="history-filters-secondary">
+                <label class="history-filter">
+                  Desde
+                  <input id="historyDateFrom" type="date" aria-label="Fecha inicial" />
+                </label>
+                <label class="history-filter">
+                  Hasta
+                  <input id="historyDateTo" type="date" aria-label="Fecha final" />
+                </label>
+                <label class="history-filter history-filter-grow">
+                  Usuario
+                  <input
+                    id="historyUserFilter"
+                    type="search"
+                    placeholder="Quién generó el reporte o el sprint"
+                    aria-label="Filtrar por usuario"
+                  />
+                </label>
+              </div>
               <div class="history-filter-actions">
                 <button type="button" id="historyApplyFilters" class="ghost">Aplicar filtros</button>
                 <button type="button" id="historyCurrentSprint" class="ghost">Sprint seleccionado</button>
@@ -145,8 +164,8 @@
             <div id="onboardingBox" class="featured-zone"></div>
             <div id="openSprintsBox" class="sprint-sections"></div>
             <section id="closedSprintsPanel" class="closed-sprints-panel">
-              <h3>Sprints cerrados</h3>
-              <p class="hint">Historias de sprints ya cerrados, en orden de creación.</p>
+              <h3>Sprints anteriores</h3>
+              <p class="hint">Del tercer sprint en adelante, por orden cronológico de creación.</p>
               <div id="closedSprintTabs" class="closed-sprint-tabs"></div>
               <div id="closedSprintPager" class="history-pager hidden">
                 <button type="button" id="closedSprintPrev" class="ghost">Anterior</button>
@@ -184,6 +203,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=board-work" defer></script>
+    <script src="/assets/js/app.js?v=board-chrono-search" defer></script>
   </body>
 </html>

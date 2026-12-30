@@ -410,6 +410,13 @@ button:disabled {
   padding: 0.35rem 0.5rem;
 }
 
+.history-filters-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.45rem 0 0.35rem;
+}
+
 .history-filter {
   display: flex;
   flex-direction: column;

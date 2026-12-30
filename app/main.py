@@ -345,10 +345,11 @@ def create_sprint(
         seq = parse_sprint_number(body.name) or next_sprint_sequence(conn, project_id)
         conn.execute(
             """
-            INSERT INTO sprints (id, project_id, name, status, sequence_number)
-            VALUES (?, ?, ?, 'open', ?)
+            INSERT INTO sprints
+            (id, project_id, name, status, sequence_number, created_at, created_by_user_id)
+            VALUES (?, ?, ?, 'open', ?, ?, ?)
             """,
-            (sprint_id, project_id, body.name, seq),
+            (sprint_id, project_id, body.name, seq, utc_now(), user["id"]),
         )
     return {"id": sprint_id, "name": body.name, "sequence_number": seq}
 
@@ -364,9 +365,9 @@ def sprint_detail(sprint_id: str, user=Depends(current_user)):
 @app.get("/api/projects/{project_id}/board")
 def project_board(
     project_id: str,
-    closed_page: int = Query(1, ge=1),
-    closed_limit: int = Query(5, ge=1, le=20),
-    closed_sprint_id: str | None = Query(None),
+    older_page: int = Query(1, ge=1),
+    older_limit: int = Query(1, ge=1, le=10),
+    older_sprint_id: str | None = Query(None),
     user=Depends(current_user),
 ):
     with get_conn() as conn:
@@ -375,9 +376,9 @@ def project_board(
         return project_board_bundle(
             conn,
             project_id,
-            closed_page=closed_page,
-            closed_limit=closed_limit,
-            closed_sprint_id=closed_sprint_id,
+            older_page=older_page,
+            older_limit=older_limit,
+            older_sprint_id=older_sprint_id,
         )
 
 
@@ -637,7 +638,10 @@ def project_report_history(
     project_id: str,
     sprint_id: str | None = Query(None),
     sprint_number: int | None = Query(None, ge=1, description="Número de sprint, p. ej. 210"),
-    q: str | None = Query(None, description="Texto en el nombre o número de sprint"),
+    q: str | None = Query(None, description="Nombre, número, palabra clave o formato"),
+    date_from: str | None = Query(None, description="Fecha inicial (YYYY-MM-DD)"),
+    date_to: str | None = Query(None, description="Fecha final (YYYY-MM-DD)"),
+    user_q: str | None = Query(None, description="Usuario del reporte o creador del sprint"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     user=Depends(require_roles("product_owner", "scrum_master", "admin")),
@@ -651,6 +655,9 @@ def project_report_history(
             sprint_id=sprint_id,
             sprint_number=sprint_number,
             q=q,
+            date_from=date_from,
+            date_to=date_to,
+            user_q=user_q,
             page=page,
             limit=limit,
         )

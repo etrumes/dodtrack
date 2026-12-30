@@ -254,16 +254,10 @@ def sprint_metrics(conn, sprint_id: str):
     }
 
 
-def _sprint_sort_open():
+def _sprint_chronological_desc():
     if use_postgres():
-        return "sequence_number DESC NULLS LAST, name DESC"
-    return "sequence_number DESC, name DESC"
-
-
-def _sprint_sort_closed():
-    if use_postgres():
-        return "sequence_number ASC NULLS LAST, name ASC"
-    return "sequence_number ASC, name ASC"
+        return "sequence_number DESC NULLS LAST, created_at DESC, name DESC"
+    return "sequence_number DESC, created_at DESC, name DESC"
 
 
 def enrich_story_row(conn, story: dict) -> dict:
@@ -305,76 +299,69 @@ def find_onboarding_story(conn, project_id: str) -> dict | None:
     return enrich_story_row(conn, row_to_dict(row))
 
 
-def paginate_closed_sprints(conn, project_id: str, page: int, limit: int) -> tuple[list[dict], int]:
-    total_row = conn.execute(
-        """
-        SELECT COUNT(*) AS total
-        FROM sprints
-        WHERE project_id = ? AND status = 'closed'
-        """,
-        (project_id,),
-    ).fetchone()
-    total = int(total_row["total"] if total_row else 0)
-    offset = max(page - 1, 0) * limit
-    order = _sprint_sort_closed()
-    rows = rows_to_list(
+def list_project_sprints_chronological(conn, project_id: str) -> list[dict]:
+    order = _sprint_chronological_desc()
+    return rows_to_list(
         conn.execute(
             f"""
-            SELECT id, project_id, name, status, sequence_number
+            SELECT id, project_id, name, status, sequence_number, created_at, created_by_user_id
             FROM sprints
-            WHERE project_id = ? AND status = 'closed'
+            WHERE project_id = ?
             ORDER BY {order}
-            LIMIT ? OFFSET ?
             """,
-            (project_id, limit, offset),
+            (project_id,),
         ).fetchall()
     )
-    return rows, total
 
 
 def project_board_bundle(
     conn,
     project_id: str,
     *,
-    closed_page: int = 1,
-    closed_limit: int = 5,
-    closed_sprint_id: str | None = None,
+    older_page: int = 1,
+    older_limit: int = 1,
+    older_sprint_id: str | None = None,
 ) -> dict:
-    open_rows = rows_to_list(
-        conn.execute(
-            f"""
-            SELECT id, project_id, name, status, sequence_number
-            FROM sprints
-            WHERE project_id = ? AND status = 'open'
-            ORDER BY {_sprint_sort_open()}
-            LIMIT 2
-            """,
-            (project_id,),
-        ).fetchall()
-    )
-    open_sprints = [sprint_detail_bundle(conn, row["id"]) for row in open_rows]
     onboarding = find_onboarding_story(conn, project_id)
-    closed_sprints, closed_total = paginate_closed_sprints(
-        conn, project_id, closed_page, closed_limit
-    )
-    closed_pages = max(1, math.ceil(closed_total / closed_limit) if closed_total else 1)
-    closed_detail = None
-    chosen_id = closed_sprint_id
-    if closed_sprints:
-        valid_ids = {row["id"] for row in closed_sprints}
+    ordered = list_project_sprints_chronological(conn, project_id)
+    recent_rows = ordered[:2]
+    recent_sprints = [sprint_detail_bundle(conn, row["id"]) for row in recent_rows]
+
+    older_rows = ordered[2:]
+    older_total = len(older_rows)
+    older_limit = min(max(older_limit, 1), 10)
+    older_pages = max(1, math.ceil(older_total / older_limit) if older_total else 1)
+    older_page = min(max(older_page, 1), older_pages)
+    offset = (older_page - 1) * older_limit
+    page_rows = older_rows[offset : offset + older_limit]
+
+    chosen_id = older_sprint_id
+    older_detail = None
+    if page_rows:
+        valid_ids = {row["id"] for row in page_rows}
         if not chosen_id or chosen_id not in valid_ids:
-            chosen_id = closed_sprints[0]["id"]
-        closed_detail = sprint_detail_bundle(conn, chosen_id)
+            chosen_id = page_rows[0]["id"]
+        older_detail = sprint_detail_bundle(conn, chosen_id)
+
     return {
         "onboarding_story": onboarding,
-        "open_sprints": open_sprints,
-        "closed_sprints": closed_sprints,
-        "closed_sprint_detail": closed_detail,
-        "closed_meta": {
-            "total": closed_total,
-            "page": closed_page,
-            "pages": closed_pages,
-            "limit": closed_limit,
+        "recent_sprints": recent_sprints,
+        "older_sprints": [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "status": row["status"],
+                "sequence_number": row.get("sequence_number"),
+                "created_at": row.get("created_at"),
+            }
+            for row in page_rows
+        ],
+        "older_sprint_detail": older_detail,
+        "older_meta": {
+            "total": older_total,
+            "page": older_page,
+            "pages": older_pages,
+            "limit": older_limit,
             "selected_id": chosen_id,
         },
     }

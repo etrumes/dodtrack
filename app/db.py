@@ -123,7 +123,9 @@ CREATE TABLE IF NOT EXISTS sprints (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open',
-    sequence_number INTEGER
+    sequence_number INTEGER,
+    created_at TEXT,
+    created_by_user_id TEXT REFERENCES users(id)
 );
 
 CREATE TABLE IF NOT EXISTS stories (
@@ -193,6 +195,16 @@ def _sqlite_columns(conn, table: str) -> set[str]:
     return names
 
 
+def _backfill_sprint_created_at(conn):
+    from datetime import datetime, timezone
+
+    stamp = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "UPDATE sprints SET created_at = ? WHERE created_at IS NULL OR created_at = ''",
+        (stamp,),
+    )
+
+
 def _backfill_sprint_sequences(conn):
     from .sprint_meta import parse_sprint_number
 
@@ -239,8 +251,11 @@ def _migrate(conn):
             "ALTER TABLE stories ADD COLUMN IF NOT EXISTS work_registered INTEGER NOT NULL DEFAULT 0"
         )
         conn.execute("ALTER TABLE sprints ADD COLUMN IF NOT EXISTS sequence_number INTEGER")
+        conn.execute("ALTER TABLE sprints ADD COLUMN IF NOT EXISTS created_at TEXT")
+        conn.execute("ALTER TABLE sprints ADD COLUMN IF NOT EXISTS created_by_user_id TEXT")
         conn.execute("ALTER TABLE report_history ADD COLUMN IF NOT EXISTS sprint_sequence INTEGER")
         _backfill_sprint_sequences(conn)
+        _backfill_sprint_created_at(conn)
         return
     session_cols = _sqlite_columns(conn, "sessions")
     if "expires_at" not in session_cols:
@@ -257,10 +272,16 @@ def _migrate(conn):
     sprint_cols = _sqlite_columns(conn, "sprints")
     if "sequence_number" not in sprint_cols:
         conn.execute("ALTER TABLE sprints ADD COLUMN sequence_number INTEGER")
+    sprint_cols = _sqlite_columns(conn, "sprints")
+    if "created_at" not in sprint_cols:
+        conn.execute("ALTER TABLE sprints ADD COLUMN created_at TEXT")
+    if "created_by_user_id" not in sprint_cols:
+        conn.execute("ALTER TABLE sprints ADD COLUMN created_by_user_id TEXT")
     history_cols = _sqlite_columns(conn, "report_history")
     if history_cols and "sprint_sequence" not in history_cols:
         conn.execute("ALTER TABLE report_history ADD COLUMN sprint_sequence INTEGER")
     _backfill_sprint_sequences(conn)
+    _backfill_sprint_created_at(conn)
 
 
 def init_db():

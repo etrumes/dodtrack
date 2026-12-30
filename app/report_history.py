@@ -76,6 +76,18 @@ def save_report_history(
     return history_id
 
 
+def _date_start_iso(value: str) -> str:
+    return f"{value.strip()[:10]}T00:00:00+00:00"
+
+
+def _date_end_exclusive_iso(value: str) -> str:
+    from datetime import date, datetime, timedelta, timezone
+
+    parsed = date.fromisoformat(value.strip()[:10])
+    end = datetime.combine(parsed + timedelta(days=1), datetime.min.time(), timezone.utc)
+    return end.isoformat()
+
+
 def list_report_history(
     conn,
     project_id: str,
@@ -83,6 +95,9 @@ def list_report_history(
     sprint_id: str | None = None,
     sprint_number: int | None = None,
     q: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    user_q: str | None = None,
     page: int = 1,
     limit: int = 20,
 ) -> dict:
@@ -99,12 +114,37 @@ def list_report_history(
         params.append(sprint_number)
     if q:
         term = f"%{q.strip()}%"
-        where.append("(h.sprint_name LIKE ? OR CAST(h.sprint_sequence AS TEXT) LIKE ?)")
-        params.extend([term, term])
+        where.append(
+            """(
+                h.sprint_name LIKE ?
+                OR CAST(h.sprint_sequence AS TEXT) LIKE ?
+                OR h.sprint_id LIKE ?
+                OR h.source LIKE ?
+                OR h.format LIKE ?
+            )"""
+        )
+        params.extend([term, term, term, term, term])
+    if date_from:
+        where.append("h.created_at >= ?")
+        params.append(_date_start_iso(date_from))
+    if date_to:
+        where.append("h.created_at < ?")
+        params.append(_date_end_exclusive_iso(date_to))
+    if user_q:
+        user_term = f"%{user_q.strip()}%"
+        where.append("(u.name LIKE ? OR creator.name LIKE ?)")
+        params.extend([user_term, user_term])
 
     where_sql = " AND ".join(where)
     total_row = conn.execute(
-        f"SELECT COUNT(*) AS c FROM report_history h WHERE {where_sql}",
+        f"""
+        SELECT COUNT(*) AS c
+        FROM report_history h
+        JOIN users u ON u.id = h.user_id
+        LEFT JOIN sprints sp ON sp.id = h.sprint_id
+        LEFT JOIN users creator ON creator.id = sp.created_by_user_id
+        WHERE {where_sql}
+        """,
         tuple(params),
     ).fetchone()
     total = int(total_row["c"])
@@ -132,6 +172,8 @@ def list_report_history(
                 u.name AS user_name
             FROM report_history h
             JOIN users u ON u.id = h.user_id
+            LEFT JOIN sprints sp ON sp.id = h.sprint_id
+            LEFT JOIN users creator ON creator.id = sp.created_by_user_id
             WHERE {where_sql}
             ORDER BY {history_order}
             LIMIT ? OFFSET ?

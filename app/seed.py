@@ -221,16 +221,25 @@ def _insert_story_bundle(
             )
 
 
-def _seed_demo_sprints(conn, project_id: str) -> None:
+def _seed_demo_sprints(conn, project_id: str, creator_user_id: str | None = None) -> None:
     for scenario in DEMO_SPRINT_SCENARIOS:
         sprint_id = new_id()
         sequence = parse_sprint_number(scenario["name"])
         conn.execute(
             """
-            INSERT INTO sprints (id, project_id, name, status, sequence_number)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO sprints
+            (id, project_id, name, status, sequence_number, created_at, created_by_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (sprint_id, project_id, scenario["name"], scenario["status"], sequence),
+            (
+                sprint_id,
+                project_id,
+                scenario["name"],
+                scenario["status"],
+                sequence,
+                utc_now(),
+                creator_user_id,
+            ),
         )
         for title, dod_pass, closed, reopen_count in scenario["stories"]:
             _insert_story_bundle(
@@ -327,8 +336,12 @@ def sync_demo_sprint_scenarios() -> None:
             "SELECT id FROM users WHERE email = ?",
             ("po@dodtrack.local",),
         ).fetchone()
+        scrum = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            ("scrum@dodtrack.local",),
+        ).fetchone()
         _delete_project_sprints(conn, project_id)
-        _seed_demo_sprints(conn, project_id)
+        _seed_demo_sprints(conn, project_id, scrum["id"] if scrum else None)
         _mark_demo_sprint_catalog(conn)
         if po:
             _seed_demo_report_history(conn, project_id, po["id"])
@@ -418,7 +431,7 @@ def seed_demo_data():
                 (new_id(), project_id, desc, mandatory, iso),
             )
 
-        _seed_demo_sprints(conn, project_id)
+        _seed_demo_sprints(conn, project_id, user_ids.get("scrum@dodtrack.local"))
         _mark_demo_sprint_catalog(conn)
         po_user = user_ids.get("po@dodtrack.local")
         if po_user:

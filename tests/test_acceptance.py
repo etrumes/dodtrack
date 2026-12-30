@@ -376,8 +376,10 @@ def test_project_board_highlights_onboarding_and_open_sprints(client):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["onboarding_story"]["title"] == ONBOARDING_STORY_TITLE
-    assert len(body["open_sprints"]) <= 2
-    assert body["closed_meta"]["total"] >= 2
+    assert len(body["recent_sprints"]) == 2
+    assert body["older_meta"]["total"] >= 2
+    recent_numbers = [item["sprint"]["sequence_number"] for item in body["recent_sprints"]]
+    assert recent_numbers == sorted(recent_numbers, reverse=True)
 
 
 def test_register_work_archives_history_entry(client):
