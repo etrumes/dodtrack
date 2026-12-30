@@ -8,11 +8,11 @@ from .db import row_to_dict, rows_to_list
 ROLE_BOARDS = {
     "admin": {
         "title": "Tablero de administración",
-        "actions": ["users", "projects", "metrics"],
+        "actions": ["users", "projects", "metrics", "report", "history"],
     },
     "scrum_master": {
         "title": "Tablero del Scrum Master",
-        "actions": ["projects", "dod", "sprints", "metrics"],
+        "actions": ["projects", "dod", "sprints", "metrics", "report", "history"],
     },
     "developer": {
         "title": "Tablero del desarrollador",
@@ -20,7 +20,7 @@ ROLE_BOARDS = {
     },
     "product_owner": {
         "title": "Tablero del Product Owner",
-        "actions": ["acceptance", "metrics", "report"],
+        "actions": ["acceptance", "metrics", "report", "history"],
     },
 }
 

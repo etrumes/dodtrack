@@ -74,6 +74,13 @@
             <ul id="dodList" class="plain-list"></ul>
             <h3>Sprints</h3>
             <ul id="sprintList" class="plain-list clickable"></ul>
+            <div id="historyPanel" class="history-panel hidden">
+              <h3>Historial de reportes</h3>
+              <p class="hint">
+                Copias guardadas al descargar o al pulsar <strong>Guardar en historial</strong>.
+              </p>
+              <ul id="historyList" class="plain-list history-list"></ul>
+            </div>
           </aside>
 
           <section class="panel main-panel">
@@ -123,7 +130,8 @@
 
             <div id="metricsBox" class="metrics-grid"></div>
             <p class="export-hint hint hidden" id="exportHint">
-              Elige el formato (JSON, CSV, Excel o PDF) y pulsa <strong>Descargar</strong>.
+              Elige el formato, pulsa <strong>Guardar en historial</strong> o
+              <strong>Descargar</strong> (también archiva una copia).
             </p>
             <div class="actions" id="actionBar"></div>
             <div id="storiesBox" class="stories"></div>
@@ -155,6 +163,6 @@
       </article>
     </template>
 
-    <script src="/assets/js/app.js?v=export-layout" defer></script>
+    <script src="/assets/js/app.js?v=history-panel" defer></script>
   </body>
 </html>

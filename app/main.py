@@ -20,7 +20,8 @@ from .security import (
     verify_password,
 )
 from .report_export import build_report_payload, export_report_response, parse_format
-from .seed import seed_demo_data, sync_demo_sprint_scenarios
+from .report_history import get_history_payload, list_report_history, save_report_history
+from .seed import seed_demo_data, sync_demo_report_history, sync_demo_sprint_scenarios
 from .services import (
     assert_can_close,
     get_project_or_404,
@@ -112,6 +113,7 @@ def startup():
     init_db()
     seed_demo_data()
     sync_demo_sprint_scenarios()
+    sync_demo_report_history()
 
 
 @app.get("/api/health")
@@ -516,6 +518,7 @@ def metrics(sprint_id: str, user=Depends(current_user)):
 def export_report(
     sprint_id: str,
     format: str = Query("json", description="json, csv, xlsx o pdf"),
+    archive: bool = Query(True, description="Guardar copia en el historial del proyecto"),
     user=Depends(require_roles("product_owner", "scrum_master", "admin")),
 ):
     fmt = parse_format(format)
@@ -523,6 +526,70 @@ def export_report(
         sprint = get_sprint_or_404(conn, sprint_id)
         require_project_access(conn, user, sprint["project_id"])
         payload = build_report_payload(conn, sprint_id)
+        if archive:
+            save_report_history(
+                conn,
+                project_id=sprint["project_id"],
+                sprint_id=sprint_id,
+                user_id=user["id"],
+                fmt=fmt,
+                payload=payload,
+                source="export",
+            )
+    return export_report_response(payload, fmt)
+
+
+@app.post("/api/sprints/{sprint_id}/report/archive")
+def archive_report(
+    sprint_id: str,
+    format: str = Query("json", description="json, csv, xlsx o pdf"),
+    user=Depends(require_roles("product_owner", "scrum_master", "admin")),
+):
+    fmt = parse_format(format)
+    with get_conn() as conn:
+        sprint = get_sprint_or_404(conn, sprint_id)
+        require_project_access(conn, user, sprint["project_id"])
+        payload = build_report_payload(conn, sprint_id)
+        history_id = save_report_history(
+            conn,
+            project_id=sprint["project_id"],
+            sprint_id=sprint_id,
+            user_id=user["id"],
+            fmt=fmt,
+            payload=payload,
+            source="manual",
+        )
+    return {"id": history_id, "sprint_id": sprint_id, "format": fmt}
+
+
+@app.get("/api/projects/{project_id}/report-history")
+def project_report_history(
+    project_id: str,
+    user=Depends(require_roles("product_owner", "scrum_master", "admin")),
+):
+    with get_conn() as conn:
+        get_project_or_404(conn, project_id)
+        require_project_access(conn, user, project_id)
+        entries = list_report_history(conn, project_id)
+    return {"project_id": project_id, "entries": entries}
+
+
+@app.get("/api/report-history/{history_id}/download")
+def download_report_history(
+    history_id: str,
+    format: str | None = Query(None, description="Sobrescribe el formato archivado"),
+    user=Depends(require_roles("product_owner", "scrum_master", "admin")),
+):
+    with get_conn() as conn:
+        payload = get_history_payload(conn, history_id)
+        row = conn.execute(
+            "SELECT project_id, format FROM report_history WHERE id = ?",
+            (history_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Entrada de historial no encontrada")
+        require_project_access(conn, user, row["project_id"])
+        fmt = parse_format(format or row["format"])
     return export_report_response(payload, fmt)
 
 

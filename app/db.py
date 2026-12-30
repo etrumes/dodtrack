@@ -166,6 +166,20 @@ CREATE TABLE IF NOT EXISTS app_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS report_history (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    sprint_id TEXT NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    format TEXT NOT NULL,
+    sprint_name TEXT NOT NULL,
+    cumplimiento_dod REAL NOT NULL,
+    tasa_retrabajo REAL NOT NULL,
+    payload_json TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'export',
+    created_at TEXT NOT NULL
+);
 """
 
 

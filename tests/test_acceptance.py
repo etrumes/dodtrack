@@ -249,6 +249,24 @@ def test_ca10_export_contains_both_metrics(client):
     assert "project" in body
 
 
+def test_demo_report_history_has_four_archived_sprints(client):
+    from app.seed import DEMO_PROJECT_NAME, DEMO_SPRINT_SCENARIOS
+
+    po = login(client, "po@dodtrack.local", "po123")
+    projects = client.get("/api/projects", headers=auth_header(po)).json()
+    project_id = next(item["id"] for item in projects if item["name"] == DEMO_PROJECT_NAME)
+    history = client.get(
+        f"/api/projects/{project_id}/report-history",
+        headers=auth_header(po),
+    )
+    assert history.status_code == 200, history.text
+    entries = history.json()["entries"]
+    assert len(entries) >= len(DEMO_SPRINT_SCENARIOS)
+    sprint_names = {entry["sprint_name"] for entry in entries}
+    for scenario in DEMO_SPRINT_SCENARIOS:
+        assert scenario["name"] in sprint_names
+
+
 def test_export_report_csv_xlsx_and_pdf(client):
     po = login(client, "po@dodtrack.local", "po123")
     sprint_id = _pilot_sprint_id(client, po)

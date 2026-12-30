@@ -84,8 +84,21 @@ DEMO_SPRINT_SCENARIOS = [
 DEMO_SPRINT_WORKFLOW_NAME = DEMO_SPRINT_SCENARIOS[3]["name"]
 
 # Versión del catálogo demo en PostgreSQL/SQLite; solo se re-siembra al subir esta versión.
-DEMO_SPRINT_CATALOG_VERSION = "2"
+DEMO_SPRINT_CATALOG_VERSION = "3"
 APP_META_DEMO_SPRINT_CATALOG = "demo_sprint_catalog_version"
+APP_META_DEMO_REPORT_HISTORY = "demo_report_history_seeded"
+
+
+def _optional_dod_ids(conn, project_id: str) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT id FROM dod_criteria
+        WHERE project_id = ? AND mandatory = 0
+        ORDER BY description
+        """,
+        (project_id,),
+    ).fetchall()
+    return [row["id"] for row in rows]
 
 
 def _mandatory_dod_ids(conn, project_id: str) -> list[str]:
@@ -154,6 +167,24 @@ def _insert_story_bundle(
             )
 
     if closed:
+        for optional_id in _optional_dod_ids(conn, project_id):
+            conn.execute(
+                """
+                INSERT INTO verifications (
+                    id, story_id, target_type, target_id, result, evidence,
+                    created_at, latency_ms
+                )
+                VALUES (?, ?, 'dod', ?, 1, ?, ?, ?)
+                """,
+                (
+                    new_id(),
+                    story_id,
+                    optional_id,
+                    "Ítem opcional verificado en revisión de cierre",
+                    utc_now(),
+                    now_ms,
+                ),
+            )
         conn.execute(
             """
             INSERT INTO verifications (
@@ -171,6 +202,22 @@ def _insert_story_bundle(
                 now_ms,
             ),
         )
+
+    if reopen_count > 0:
+        for _ in range(reopen_count):
+            conn.execute(
+                """
+                INSERT INTO rework_events (id, story_id, reason, hours, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    new_id(),
+                    story_id,
+                    "Reapertura por incumplimiento de DoD detectado en revisión",
+                    1.5,
+                    utc_now(),
+                ),
+            )
 
 
 def _seed_demo_sprints(conn, project_id: str) -> None:
@@ -193,7 +240,32 @@ def _seed_demo_sprints(conn, project_id: str) -> None:
 
 
 def _delete_project_sprints(conn, project_id: str) -> None:
+    conn.execute("DELETE FROM report_history WHERE project_id = ?", (project_id,))
     conn.execute("DELETE FROM sprints WHERE project_id = ?", (project_id,))
+
+
+def _seed_demo_report_history(conn, project_id: str, po_user_id: str) -> None:
+    from .report_export import build_report_payload
+    from .report_history import save_report_history
+
+    conn.execute("DELETE FROM report_history WHERE project_id = ?", (project_id,))
+    for scenario in DEMO_SPRINT_SCENARIOS:
+        sprint = conn.execute(
+            "SELECT id FROM sprints WHERE project_id = ? AND name = ?",
+            (project_id, scenario["name"]),
+        ).fetchone()
+        if not sprint:
+            continue
+        payload = build_report_payload(conn, sprint["id"])
+        save_report_history(
+            conn,
+            project_id=project_id,
+            sprint_id=sprint["id"],
+            user_id=po_user_id,
+            fmt="pdf",
+            payload=payload,
+            source="diligencia_demo",
+        )
 
 
 def _expected_sprint_names() -> list[str]:
@@ -230,6 +302,13 @@ def sync_demo_sprint_scenarios() -> None:
         expected = _expected_sprint_names()
         if catalog_version is None and existing == expected:
             _mark_demo_sprint_catalog(conn)
+            po = conn.execute(
+                "SELECT id FROM users WHERE email = ?",
+                ("po@dodtrack.local",),
+            ).fetchone()
+            if po and get_app_meta(conn, APP_META_DEMO_REPORT_HISTORY) != "1":
+                _seed_demo_report_history(conn, project_id, po["id"])
+                set_app_meta(conn, APP_META_DEMO_REPORT_HISTORY, "1")
             return
 
         dev = conn.execute(
@@ -239,9 +318,40 @@ def sync_demo_sprint_scenarios() -> None:
         if not dev:
             return
 
+        po = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            ("po@dodtrack.local",),
+        ).fetchone()
         _delete_project_sprints(conn, project_id)
         _seed_demo_sprints(conn, project_id)
         _mark_demo_sprint_catalog(conn)
+        if po:
+            _seed_demo_report_history(conn, project_id, po["id"])
+            set_app_meta(conn, APP_META_DEMO_REPORT_HISTORY, "1")
+
+
+def sync_demo_report_history() -> None:
+    """Genera los cuatro reportes archivados del demo si aún no existen."""
+    with get_conn() as conn:
+        if get_app_meta(conn, APP_META_DEMO_REPORT_HISTORY) == "1":
+            return
+        project = conn.execute(
+            "SELECT id FROM projects WHERE name = ?",
+            (DEMO_PROJECT_NAME,),
+        ).fetchone()
+        if not project:
+            return
+        project_id = project["id"]
+        if _list_demo_sprint_names(conn, project_id) != _expected_sprint_names():
+            return
+        po = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            ("po@dodtrack.local",),
+        ).fetchone()
+        if not po:
+            return
+        _seed_demo_report_history(conn, project_id, po["id"])
+        set_app_meta(conn, APP_META_DEMO_REPORT_HISTORY, "1")
 
 
 def sync_demo_user_names():
@@ -305,3 +415,7 @@ def seed_demo_data():
 
         _seed_demo_sprints(conn, project_id)
         _mark_demo_sprint_catalog(conn)
+        po_user = user_ids.get("po@dodtrack.local")
+        if po_user:
+            _seed_demo_report_history(conn, project_id, po_user)
+            set_app_meta(conn, APP_META_DEMO_REPORT_HISTORY, "1")

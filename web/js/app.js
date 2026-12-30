@@ -48,6 +48,8 @@ const projectForm = document.getElementById("projectForm");
 const sprintForm = document.getElementById("sprintForm");
 const dodForm = document.getElementById("dodForm");
 const dodEditor = document.getElementById("dodEditor");
+const historyPanel = document.getElementById("historyPanel");
+const historyList = document.getElementById("historyList");
 
 async function api(path, options = {}) {
   const headers = {
@@ -252,6 +254,51 @@ async function loadProjectDetail(projectId) {
     storiesBox.innerHTML = "<p class='hint'>Crea un sprint para empezar.</p>";
     renderActions();
   }
+  await loadReportHistory(projectId);
+}
+
+function formatHistoryDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
+}
+
+async function loadReportHistory(projectId) {
+  const canHistory = hasAction("history");
+  historyPanel?.classList.toggle("hidden", !canHistory);
+  if (!canHistory || !projectId) {
+    if (historyList) historyList.innerHTML = "";
+    return;
+  }
+  try {
+    const data = await api(`/api/projects/${projectId}/report-history`);
+    const entries = data.entries || [];
+    if (!entries.length) {
+      historyList.innerHTML = "<li class='hint'>Aún no hay reportes guardados.</li>";
+      return;
+    }
+    historyList.innerHTML = entries
+      .map(
+        (entry) => `
+        <li>
+          <strong>${entry.sprint_name}</strong>
+          <span>DoD ${entry.cumplimientoDoD}% · Retrabajo ${entry.tasaRetrabajo}%</span>
+          <span>${entry.format.toUpperCase()} · ${formatHistoryDate(entry.created_at)} · ${entry.user_name}</span>
+          <button type="button" class="ghost" data-history-id="${entry.id}" data-format="${entry.format}">
+            Volver a descargar
+          </button>
+        </li>`,
+      )
+      .join("");
+    historyList.querySelectorAll("button[data-history-id]").forEach((button) => {
+      button.addEventListener("click", () =>
+        downloadHistoryEntry(button.dataset.historyId, button.dataset.format),
+      );
+    });
+  } catch (_error) {
+    historyList.innerHTML = "<li class='hint'>No se pudo cargar el historial.</li>";
+  }
 }
 
 async function loadSprintDetail(sprintId) {
@@ -301,12 +348,18 @@ function renderActions() {
       option.textContent = label;
       formatSelect.appendChild(option);
     });
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "ghost";
+    saveBtn.textContent = "Guardar en historial";
+    saveBtn.addEventListener("click", () => archiveReport(sprintId, formatSelect.value));
+
     const exportBtn = document.createElement("button");
     exportBtn.type = "button";
     exportBtn.className = "ghost";
     exportBtn.textContent = "Descargar";
     exportBtn.addEventListener("click", () => exportReport(sprintId, formatSelect.value));
-    exportWrap.append(formatSelect, exportBtn);
+    exportWrap.append(formatSelect, saveBtn, exportBtn);
     actionBar.appendChild(exportWrap);
   }
 }
@@ -325,9 +378,41 @@ async function addStory(sprintId) {
   await loadSprintDetail(sprintId);
 }
 
+async function archiveReport(sprintId, format = "json") {
+  try {
+    await api(`/api/sprints/${sprintId}/report/archive?format=${encodeURIComponent(format)}`, {
+      method: "POST",
+    });
+    await loadReportHistory(state.selectedProjectId);
+    window.alert("Reporte guardado en el historial del proyecto.");
+  } catch (_error) {
+    window.alert("No se pudo guardar el reporte en el historial.");
+  }
+}
+
+async function downloadHistoryEntry(historyId, format = "json") {
+  const response = await fetch(
+    `/api/report-history/${historyId}/download?format=${encodeURIComponent(format)}`,
+    { headers: { Authorization: `Bearer ${state.token}` } },
+  );
+  if (!response.ok) {
+    window.alert("No se pudo descargar la copia del historial");
+    return;
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename=\"?([^\"]+)\"?/i);
+  anchor.download = match?.[1] || `dodtrack-historial.${format === "xlsx" ? "xlsx" : format}`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 async function exportReport(sprintId, format = "json") {
   const response = await fetch(
-    `/api/sprints/${sprintId}/report?format=${encodeURIComponent(format)}`,
+    `/api/sprints/${sprintId}/report?format=${encodeURIComponent(format)}&archive=1`,
     { headers: { Authorization: `Bearer ${state.token}` } },
   );
   if (!response.ok) {
@@ -343,6 +428,7 @@ async function exportReport(sprintId, format = "json") {
   anchor.download = match?.[1] || `dodtrack-sprint.${format === "xlsx" ? "xlsx" : format}`;
   anchor.click();
   URL.revokeObjectURL(url);
+  await loadReportHistory(state.selectedProjectId);
 }
 
 function canVerify() {

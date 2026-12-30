@@ -306,6 +306,27 @@ button:disabled {
   background: #fff;
 }
 
+.history-panel {
+  margin-top: 1.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.history-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 12px;
+  background: rgba(12, 74, 154, 0.06);
+}
+
+.history-list button {
+  align-self: flex-start;
+  margin-top: 0.2rem;
+}
+
 .stories {
   display: grid;
   gap: 1rem;
